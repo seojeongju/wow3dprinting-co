@@ -16,23 +16,17 @@ import { Highlight } from '@tiptap/extension-highlight';
 import { Video } from '@/lib/tiptap-extensions/Video';
 import { ResizableImage } from '@/lib/tiptap-extensions/ResizableImage';
 import { buildEditorStats } from '@/lib/editor-stats';
-import { 
-  Image as ImageIcon, 
-  Video as VideoIcon, 
-  Quote, 
-  Minus, 
-  Link as LinkIcon, 
-  Table as TableIcon, 
-  Code, 
-  Bold, 
-  Italic, 
-  Underline as UnderlineIcon, 
-  Strikethrough, 
-  AlignLeft, 
-  AlignCenter, 
-  AlignRight, 
-  List, 
-  ListOrdered,
+import {
+  Image as ImageIcon,
+  Link as LinkIcon,
+  Table as TableIcon,
+  Code,
+  Bold,
+  Italic,
+  Underline as UnderlineIcon,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
   Trash2,
   Undo,
   Redo,
@@ -40,8 +34,6 @@ import {
   Expand,
   Minimize2,
   Loader2,
-  CircleHelp,
-  Link2,
   Search,
   Replace,
   Highlighter,
@@ -141,7 +133,7 @@ export default function TiptapEditor({
         },
       }),
       Placeholder.configure({
-        placeholder: '당신의 멋진 기사를 이곳에 작성하세요...',
+        placeholder: '기사를 작성하세요. `/` 로 사진·표·FAQ 등을 삽입할 수 있습니다.',
         emptyEditorClass: 'is-editor-empty before:content-[attr(data-placeholder)] before:text-gray-300 before:absolute before:pointer-events-none',
       }),
       Highlight,
@@ -384,6 +376,27 @@ export default function TiptapEditor({
         run: (ed) => ed.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
       },
       {
+        id: 'image',
+        label: '사진',
+        hint: '이미지 업로드',
+        keywords: ['image', 'img', '사진', '이미지'],
+        run: () => addImage(),
+      },
+      {
+        id: 'youtube',
+        label: '유튜브',
+        hint: '임베드 URL',
+        keywords: ['youtube', '유튜브', '영상'],
+        run: () => addYoutubeVideo(),
+      },
+      {
+        id: 'video',
+        label: '동영상',
+        hint: '파일 업로드',
+        keywords: ['video', '동영상'],
+        run: () => addVideo(),
+      },
+      {
         id: 'ul',
         label: '불릿 목록',
         hint: 'bullet list',
@@ -398,7 +411,7 @@ export default function TiptapEditor({
         run: (ed) => ed.chain().focus().toggleOrderedList().run(),
       },
     ];
-  }, [editor, insertCallout, insertFaqBlock, insertHowToBlock]);
+  }, [editor, insertCallout, insertFaqBlock, insertHowToBlock, addImage, addYoutubeVideo, addVideo]);
 
   const filteredSlash = useMemo(() => {
     const q = slashQuery.toLowerCase().trim();
@@ -571,90 +584,94 @@ export default function TiptapEditor({
 
   if (!editor) return null;
 
+  const openSlashMenu = () => {
+    editor.chain().focus().insertContent('/').run();
+    setSlashOpen(true);
+    setSlashQuery('');
+    setSlashIndex(0);
+  };
+
   return (
-    <div className="border rounded-[2.5rem] overflow-hidden bg-white shadow-2xl transition-all duration-700 hover:shadow-primary/5">
-      <div className="bg-muted px-8 py-6 border-b flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-6">
-          <ToolbarButton onClick={addImage} icon={<ImageIcon className="w-6 h-6" />} label="사진" />
-          <ToolbarButton onClick={addVideo} icon={<VideoIcon className="w-6 h-6" />} label="동영상" />
-          <ToolbarButton onClick={addYoutubeVideo} icon={<VideoIcon className="w-6 h-6 text-red-500" />} label="유튜브" />
-          <div className="h-10 w-px bg-gray-200 mx-2" />
-          <ToolbarButton onClick={() => editor.chain().focus().toggleBlockquote().run()} icon={<Quote className="w-6 h-6" />} label="인용구" active={editor.isActive('blockquote')} />
-          <ToolbarButton onClick={() => editor.chain().focus().setHorizontalRule().run()} icon={<Minus className="w-6 h-6" />} label="구분선" />
-          <ToolbarButton onClick={setLink} icon={<LinkIcon className="w-6 h-6" />} label="링크" active={editor.isActive('link')} />
-          <ToolbarButton onClick={insertFaqBlock} icon={<CircleHelp className="w-6 h-6" />} label="FAQ" />
-          <ToolbarButton onClick={insertHowToBlock} icon={<ListOrdered className="w-6 h-6" />} label="HowTo" />
-          <ToolbarButton
-            onClick={() => setRelatedOpen(true)}
-            icon={<Link2 className="w-6 h-6" />}
-            label="관련"
-          />
-          <ToolbarButton onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} icon={<TableIcon className="w-6 h-6" />} label="표" active={editor.isActive('table')} />
-          <ToolbarButton
-            onClick={() => {
-              editor.chain().focus().insertContent('/').run();
-              setSlashOpen(true);
-              setSlashQuery('');
-            }}
-            icon={<Slash className="w-6 h-6" />}
-            label="슬래시"
-          />
-          <ToolbarButton onClick={() => setFindOpen((v) => !v)} icon={<Replace className="w-6 h-6" />} label="찾기" active={findOpen} />
-          <ToolbarButton onClick={() => setIsHtmlMode(!isHtmlMode)} icon={<Code className="w-6 h-6" />} label="HTML" active={isHtmlMode} />
-        </div>
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={() => editor.chain().focus().undo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Undo className="w-5 h-5 text-gray-500" /></button>
-          <button type="button" onClick={() => editor.chain().focus().redo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Redo className="w-5 h-5 text-gray-500" /></button>
+    <div className="border rounded-2xl overflow-hidden bg-white shadow-sm">
+      {/* 슬림 상단바 — 본문 우선 */}
+      <div className="sticky top-0 z-10 px-3 md:px-4 py-2 border-b bg-white/95 backdrop-blur flex flex-wrap items-center gap-1">
+        <button
+          type="button"
+          onClick={openSlashMenu}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-foreground text-background text-[11px] font-black hover:opacity-90"
+          title="블록 삽입 (/)"
+        >
+          <Slash className="w-3.5 h-3.5" />
+          삽입
+        </button>
+        <button
+          type="button"
+          onClick={addImage}
+          className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
+          title="사진"
+        >
+          <ImageIcon className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={setLink}
+          className={`p-1.5 rounded-lg hover:bg-muted ${editor.isActive('link') ? 'text-primary bg-primary/10' : 'text-muted-foreground hover:text-foreground'}`}
+          title="링크"
+        >
+          <LinkIcon className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          className={`p-1.5 rounded-lg hover:bg-muted ${editor.isActive('table') ? 'text-primary bg-primary/10' : 'text-muted-foreground hover:text-foreground'}`}
+          title="표"
+        >
+          <TableIcon className="w-4 h-4" />
+        </button>
+        <span className="w-px h-4 bg-border mx-0.5" />
+        <button type="button" onClick={() => editor.chain().focus().undo().run()} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" title="실행취소">
+          <Undo className="w-4 h-4" />
+        </button>
+        <button type="button" onClick={() => editor.chain().focus().redo().run()} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" title="다시실행">
+          <Redo className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setFindOpen((v) => !v)}
+          className={`p-1.5 rounded-lg hover:bg-muted ${findOpen ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`}
+          title="찾기/바꾸기"
+        >
+          <Replace className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsHtmlMode(!isHtmlMode)}
+          className={`p-1.5 rounded-lg hover:bg-muted ${isHtmlMode ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`}
+          title="HTML"
+        >
+          <Code className="w-4 h-4" />
+        </button>
+        <div className="ml-auto flex items-center gap-2 text-[10px] font-bold text-muted-foreground">
+          <span>{stats.chars.toLocaleString()}자</span>
+          <span className="opacity-40">·</span>
+          <span>H2 {stats.h2}</span>
+          <span className="opacity-40 hidden sm:inline">·</span>
+          <span className="hidden sm:inline opacity-70">`/` 블록</span>
         </div>
       </div>
 
       {editor.isActive('table') && (
-        <div className="px-6 py-2.5 border-b bg-sky-50/70 flex flex-wrap items-center gap-1.5">
-          <span className="text-[9px] font-black uppercase tracking-widest text-sky-800 mr-1">표 편집</span>
-          <button type="button" onClick={() => editor.chain().focus().addColumnBefore().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">열←</button>
-          <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">열→</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black text-red-600 hover:border-red-300">열삭제</button>
-          <span className="w-px h-4 bg-sky-200 mx-0.5" />
-          <button type="button" onClick={() => editor.chain().focus().addRowBefore().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">행↑</button>
-          <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">행↓</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteRow().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black text-red-600 hover:border-red-300">행삭제</button>
-          <span className="w-px h-4 bg-sky-200 mx-0.5" />
-          <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">헤더행</button>
+        <div className="px-3 md:px-4 py-2 border-b bg-sky-50/70 flex flex-wrap items-center gap-1.5">
+          <span className="text-[9px] font-black uppercase tracking-widest text-sky-800 mr-1">표</span>
+          <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">+열</button>
+          <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black text-red-600">-열</button>
+          <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">+행</button>
+          <button type="button" onClick={() => editor.chain().focus().deleteRow().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black text-red-600">-행</button>
+          <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">헤더</button>
           <button type="button" onClick={() => editor.chain().focus().mergeCells().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">병합</button>
-          <button type="button" onClick={() => editor.chain().focus().splitCell().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">분할</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()} className="ml-auto px-2 py-1 rounded-lg border border-red-200 bg-white text-[9px] font-black text-red-600 hover:bg-red-50">표 삭제</button>
+          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()} className="ml-auto px-2 py-1 rounded-lg border border-red-200 bg-white text-[9px] font-black text-red-600">표 삭제</button>
         </div>
       )}
-
-      <div className="bg-white px-8 py-4 border-b flex items-center gap-4 sticky top-0 z-10 backdrop-blur-md bg-white/80">
-        <div className="flex items-center bg-gray-50 rounded-2xl p-1 gap-1">
-          <FormatButton onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} active={editor.isActive('heading', { level: 1 })} label="T1" />
-          <FormatButton onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} active={editor.isActive('heading', { level: 2 })} label="T2" />
-          <FormatButton onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} active={editor.isActive('heading', { level: 3 })} label="T3" />
-        </div>
-        <div className="h-6 w-px bg-gray-200" />
-        <div className="flex items-center gap-1">
-          <IconButton onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} icon={<Bold className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')} icon={<Italic className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().toggleUnderline().run()} active={editor.isActive('underline')} icon={<UnderlineIcon className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} icon={<Strikethrough className="w-4 h-4" />} />
-        </div>
-        <div className="h-6 w-px bg-gray-200" />
-        <div className="flex items-center gap-1">
-          <IconButton onClick={() => editor.chain().focus().setTextAlign('left').run()} active={editor.isActive({ textAlign: 'left' })} icon={<AlignLeft className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().setTextAlign('center').run()} active={editor.isActive({ textAlign: 'center' })} icon={<AlignCenter className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().setTextAlign('right').run()} active={editor.isActive({ textAlign: 'right' })} icon={<AlignRight className="w-4 h-4" />} />
-        </div>
-        <div className="h-6 w-px bg-gray-200" />
-        <div className="flex items-center gap-1">
-          <IconButton onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} icon={<List className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')} icon={<ListOrdered className="w-4 h-4" />} />
-          <IconButton onClick={() => editor.chain().focus().toggleHighlight().run()} active={editor.isActive('highlight')} icon={<Highlighter className="w-4 h-4" />} />
-        </div>
-        <div className="ml-auto text-[9px] font-bold text-muted-foreground hidden lg:block">
-          `/` 삽입 · Ctrl+F 찾기
-        </div>
-      </div>
 
       {findOpen && (
         <div className="px-6 py-3 border-b bg-amber-50/60 flex flex-col md:flex-row gap-2 md:items-center">
@@ -776,13 +793,21 @@ export default function TiptapEditor({
               return true;
             }}
           >
-            <div className="bg-zinc-900 text-white border border-white/10 shadow-2xl rounded-2xl flex items-center p-1.5 gap-1">
+            <div className="bg-zinc-900 text-white border border-white/10 shadow-2xl rounded-2xl flex flex-wrap items-center p-1.5 gap-0.5 max-w-[min(92vw,520px)]">
+              <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={`px-2 py-1.5 rounded-lg text-[10px] font-black ${editor.isActive('heading', { level: 2 }) ? 'bg-white/20' : 'hover:bg-white/10'}`}>T2</button>
+              <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} className={`px-2 py-1.5 rounded-lg text-[10px] font-black ${editor.isActive('heading', { level: 3 }) ? 'bg-white/20' : 'hover:bg-white/10'}`}>T3</button>
+              <span className="w-px h-4 bg-white/20 mx-0.5" />
+              <button type="button" onClick={() => editor.chain().focus().toggleBold().run()} className={`p-1.5 rounded-lg ${editor.isActive('bold') ? 'bg-white/20' : 'hover:bg-white/10'}`}><Bold className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} className={`p-1.5 rounded-lg ${editor.isActive('italic') ? 'bg-white/20' : 'hover:bg-white/10'}`}><Italic className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} className={`p-1.5 rounded-lg ${editor.isActive('underline') ? 'bg-white/20' : 'hover:bg-white/10'}`}><UnderlineIcon className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={setLink} className={`p-1.5 rounded-lg ${editor.isActive('link') ? 'bg-white/20' : 'hover:bg-white/10'}`}><LinkIcon className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={() => editor.chain().focus().toggleHighlight().run()} className={`p-1.5 rounded-lg ${editor.isActive('highlight') ? 'bg-white/20' : 'hover:bg-white/10'}`}><Highlighter className="w-3.5 h-3.5" /></button>
+              <span className="w-px h-4 bg-white/20 mx-0.5" />
               <button
                 type="button"
                 disabled={!!inlineBusy}
                 onClick={() => void runInlineAssist('rewrite')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-white/10 disabled:opacity-50"
-                title="선택 문장 다듬기"
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-black hover:bg-white/10 disabled:opacity-50"
               >
                 {inlineBusy === 'rewrite' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
                 다듬기
@@ -791,8 +816,7 @@ export default function TiptapEditor({
                 type="button"
                 disabled={!!inlineBusy}
                 onClick={() => void runInlineAssist('expand')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-white/10 disabled:opacity-50"
-                title="선택 구간 확장"
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-black hover:bg-white/10 disabled:opacity-50"
               >
                 {inlineBusy === 'expand' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Expand className="w-3.5 h-3.5" />}
                 확장
@@ -801,8 +825,7 @@ export default function TiptapEditor({
                 type="button"
                 disabled={!!inlineBusy}
                 onClick={() => void runInlineAssist('shorten')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-white/10 disabled:opacity-50"
-                title="선택 구간 압축"
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-black hover:bg-white/10 disabled:opacity-50"
               >
                 {inlineBusy === 'shorten' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minimize2 className="w-3.5 h-3.5" />}
                 압축
@@ -810,30 +833,16 @@ export default function TiptapEditor({
             </div>
           </BubbleMenu>
         )}
-        <div className="p-6 md:p-12 min-h-[520px] prose prose-lg prose-zinc max-w-none min-w-0 overflow-x-hidden focus:outline-none bg-gray-50/10 [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full">
-          <EditorContent editor={editor} className="min-h-[420px] outline-none" />
+        <div className="px-5 md:px-10 py-8 md:py-12 min-h-[560px] prose prose-lg prose-zinc max-w-none min-w-0 overflow-x-hidden focus:outline-none [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full">
+          <EditorContent editor={editor} className="min-h-[480px] outline-none" />
         </div>
       </div>
 
-      <div className="px-5 md:px-8 py-3 border-t bg-muted/40 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-bold text-muted-foreground">
-        <span>{stats.chars.toLocaleString()}자</span>
-        <span>·</span>
-        <span>약 {stats.readingMinutes}분</span>
-        <span>·</span>
-        <span>H2 {stats.h2}</span>
-        {stats.selected > 0 ? (
-          <>
-            <span>·</span>
-            <span className="text-primary">선택 {stats.selected}자</span>
-          </>
-        ) : null}
-        {stats.imagesMissingAlt > 0 ? (
-          <>
-            <span>·</span>
-            <span className="text-amber-600">alt 없음 {stats.imagesMissingAlt}</span>
-          </>
-        ) : null}
-        <span className="ml-auto opacity-70">스마트 에디터 · `/` 블록 삽입</span>
+      <div className="px-4 py-2 border-t bg-muted/30 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-muted-foreground">
+        <span>약 {stats.readingMinutes}분 읽기</span>
+        {stats.selected > 0 ? <span className="text-primary">선택 {stats.selected}자</span> : null}
+        {stats.imagesMissingAlt > 0 ? <span className="text-amber-600">alt 없음 {stats.imagesMissingAlt}</span> : null}
+        <span className="ml-auto opacity-70">텍스트 선택 → 서식 · `/` → 블록</span>
       </div>
 
       <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
@@ -897,26 +906,5 @@ export default function TiptapEditor({
         </div>
       )}
     </div>
-  );
-}
-
-function ToolbarButton({ onClick, icon, label, active = false }: { onClick: () => void, icon: React.ReactNode, label: string, active?: boolean }) {
-  return (
-    <button type="button" onClick={onClick} className={`flex flex-col items-center gap-1.5 transition-all group ${active ? 'text-primary scale-110' : 'text-gray-600 hover:text-primary hover:scale-110'}`}>
-      <div className={`p-4 rounded-[1.25rem] transition-all shadow-sm ${active ? 'bg-primary text-white shadow-primary/30' : 'bg-white group-hover:bg-primary/5'}`}>{icon}</div>
-      <span className="text-[10px] font-black uppercase tracking-widest opacity-60 group-hover:opacity-100">{label}</span>
-    </button>
-  );
-}
-
-function FormatButton({ onClick, active, label }: { onClick: () => void, active: boolean, label: string }) {
-  return (
-    <button type="button" onClick={onClick} className={`w-10 h-10 rounded-xl text-xs font-black transition-all ${active ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'bg-transparent text-gray-500 hover:bg-white hover:text-primary'}`}>{label}</button>
-  );
-}
-
-function IconButton({ onClick, active, icon }: { onClick: () => void, active: boolean, icon: React.ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} className={`p-2.5 rounded-xl transition-all ${active ? 'bg-primary/10 text-primary shadow-sm ring-1 ring-primary/20' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800'}`}>{icon}</button>
   );
 }

@@ -93,7 +93,7 @@ export default function AdminPage() {
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [clearThumbnail, setClearThumbnail] = useState(false);
   const [selectionText, setSelectionText] = useState('');
-  const [rightTab, setRightTab] = useState<'ai' | 'preview' | 'versions' | 'check' | 'links'>('ai');
+  const [rightTab, setRightTab] = useState<'ai' | 'docs' | 'preview' | 'versions' | 'check' | 'links'>('ai');
   const [listLoading, setListLoading] = useState(false);
   const [autosaveLabel, setAutosaveLabel] = useState('');
   const [localDraftBanner, setLocalDraftBanner] = useState<{
@@ -510,6 +510,8 @@ export default function AdminPage() {
     status?: ArticleStatus;
     reviewNote?: string;
     scheduledAt?: string;
+    /** true면 저장 후 폼을 유지 (임시저장용) */
+    keepEditing?: boolean;
   }) => {
     setError('');
     setSuccess('');
@@ -519,6 +521,7 @@ export default function AdminPage() {
     const nextReviewNote =
       overrides?.reviewNote !== undefined ? overrides.reviewNote : formData.reviewNote;
     const nextScheduledAt = overrides?.scheduledAt ?? formData.scheduledAt;
+    const keepEditing = Boolean(overrides?.keepEditing);
 
     try {
       if (
@@ -598,7 +601,18 @@ export default function AdminPage() {
         }
         setLocalDraftBanner(null);
         fetchArticles();
-        handleCancelEdit();
+        if (keepEditing) {
+          // 신규 등록 후 이어서 쓰려면 서버가 준 id를 반영
+          const createdId = (result as { article?: { id?: number } }).article?.id;
+          if (!editingId && createdId) {
+            setEditingId(createdId);
+            setFormData((prev) => ({ ...prev, status: nextStatus, reviewNote: nextReviewNote || '' }));
+          } else {
+            setFormData((prev) => ({ ...prev, status: nextStatus, reviewNote: nextReviewNote || '' }));
+          }
+        } else {
+          handleCancelEdit();
+        }
         return true;
       }
       setError(result.message || '작업에 실패했습니다.');
@@ -1092,67 +1106,85 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* 텍스트 추출기 (PDF, DOCX) */}
-        <Suspense fallback={<div className="h-[80px] w-full bg-primary/5 animate-pulse rounded-2xl" />}>
-          <DocumentUploader 
-            onExtract={(text) => {
-              const chunk = ensureHtmlContent(text);
-              setFormData(prev => ({
-                ...prev,
-                content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
-                excerpt: prev.excerpt || autoExcerptFromContent(chunk),
-              }));
-            }} 
-          />
-        </Suspense>
-
-        <div className="grid grid-cols-1 gap-6">
-          <div className="grid gap-2">
+        <div className="grid grid-cols-1 gap-2">
+          <div className="flex items-end justify-between gap-3">
             <label className="text-sm font-bold flex items-center gap-2">
               <Edit3 className="w-4 h-4 text-primary" />
-              스마트 콘텐츠 에디터 *
+              본문 *
             </label>
-            <Suspense fallback={<div className="h-[520px] w-full bg-muted animate-pulse rounded-[2.5rem]" />}>
-              <TiptapEditor 
-                content={formData.content} 
-                onChange={handleEditorChange}
-                adminPassword={formData.password}
-                onSelectionTextChange={setSelectionText}
-              />
-            </Suspense>
-            <p className="text-[10px] text-muted-foreground italic mt-2">
-              * `/` 슬래시 삽입 · Ctrl+F 찾기/바꾸기 · 이미지 ALT·S/M/L 너비 · 드래그 시 인라인 AI. H2·링크·alt는 SEO/AEO에 반영됩니다.
+            <p className="text-[10px] text-muted-foreground hidden sm:block">
+              `/` 삽입 · 텍스트 선택 시 서식 · PDF는 우측「자료」
             </p>
           </div>
+          <Suspense fallback={<div className="h-[560px] w-full bg-muted animate-pulse rounded-2xl" />}>
+            <TiptapEditor
+              content={formData.content}
+              onChange={handleEditorChange}
+              adminPassword={formData.password}
+              onSelectionTextChange={setSelectionText}
+            />
+          </Suspense>
         </div>
 
-        <div className="pt-4 flex justify-end gap-3 border-t sticky bottom-0 bg-muted/90 backdrop-blur-md py-4 -mx-5 md:-mx-6 px-5 md:px-6 rounded-b-2xl">
-           {editingId ? (
-             <>
-               <button
-                 type="button"
-                 onClick={handleCancelEdit}
-                 className="px-5 py-2.5 rounded-xl border font-bold text-sm hover:bg-muted transition-colors"
-               >
-                 수정 취소
-               </button>
-               <button
-                 type="submit"
-                 disabled={submitting}
-                 className="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
-               >
-                 {submitting ? '수정 중...' : '수정 저장'}
-               </button>
-             </>
-           ) : (
-             <button
-               type="submit"
-               disabled={submitting}
-               className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50"
-             >
-               {submitting ? '업로드 중...' : '기사 등록'}
-             </button>
-           )}
+        {/* sticky 하단 액션바 */}
+        <div className="sticky bottom-0 z-20 -mx-5 md:-mx-6 px-5 md:px-6 py-3 border-t bg-background/95 backdrop-blur-md rounded-b-2xl shadow-[0_-8px_24px_rgba(0,0,0,0.06)]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+            <div className="text-[10px] font-bold text-muted-foreground min-w-0">
+              <span className={articleStatusBadgeClass(formData.status) + ' px-2 py-0.5 rounded-full uppercase mr-2'}>
+                {articleStatusLabel(formData.status)}
+              </span>
+              {formData.title ? (
+                <span className="truncate">{formData.title}</span>
+              ) : (
+                <span>제목 미입력</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 justify-end">
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="px-3 py-2 rounded-xl border text-xs font-bold hover:bg-muted"
+                >
+                  취소
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void persistArticle({ status: 'draft', keepEditing: true })}
+                className="px-3 py-2 rounded-xl border text-xs font-bold hover:bg-muted disabled:opacity-50"
+              >
+                임시저장
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void requestReview()}
+                className="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-black disabled:opacity-50"
+              >
+                검토요청
+              </button>
+              {canPublish ? (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void persistArticle({ status: 'published', reviewNote: '' })}
+                  className="px-3 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black disabled:opacity-50"
+                >
+                  {submitting ? '처리 중…' : '공개'}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-3 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black disabled:opacity-50"
+                >
+                  {submitting ? '저장 중…' : editingId ? '저장' : '등록'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </form>
 
@@ -1251,6 +1283,7 @@ export default function AdminPage() {
             {(
               [
                 ['ai', 'AI'],
+                ['docs', '자료'],
                 ['check', '체크'],
                 ['links', '링크'],
                 ['preview', '미리보기'],
@@ -1305,6 +1338,27 @@ export default function AdminPage() {
                 }}
               />
             </Suspense>
+          ) : rightTab === 'docs' ? (
+            <div className="rounded-2xl border bg-white p-3 space-y-3">
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground px-1">
+                자료 · 문서 추출
+              </p>
+              <Suspense fallback={<div className="h-[80px] w-full bg-primary/5 animate-pulse rounded-2xl" />}>
+                <DocumentUploader
+                  onExtract={(text) => {
+                    const chunk = ensureHtmlContent(text);
+                    setFormData((prev) => ({
+                      ...prev,
+                      content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
+                      excerpt: prev.excerpt || autoExcerptFromContent(chunk),
+                    }));
+                  }}
+                />
+              </Suspense>
+              <p className="text-[10px] text-muted-foreground px-1 leading-relaxed">
+                PDF·DOCX 본문을 추출해 에디터 끝에 붙입니다. AI 초안은「AI」탭을 사용하세요.
+              </p>
+            </div>
           ) : rightTab === 'check' ? (
             <Suspense fallback={<div className="h-[160px] bg-muted animate-pulse rounded-2xl" />}>
               <ArticleChecklistPanel
