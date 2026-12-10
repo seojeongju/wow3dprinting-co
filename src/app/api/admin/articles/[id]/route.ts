@@ -76,6 +76,7 @@ export async function PATCH(
       categoryId?: number | null;
       targetSites?: string;
       scheduledAt?: string | null;
+      reviewNote?: string | null;
     };
     const db = getDb();
     const context = getRequestContext() as { env: { MEDIA: R2Bucket } };
@@ -107,6 +108,16 @@ export async function PATCH(
       if (!Number.isNaN(d.getTime())) updateData.scheduledAt = d;
     } else if (body.status && body.status !== 'scheduled') {
       updateData.scheduledAt = null;
+    }
+
+    if (body.reviewNote !== undefined) {
+      updateData.reviewNote = body.reviewNote?.trim() || null;
+    } else if (
+      body.status === 'published' ||
+      body.status === 'scheduled' ||
+      body.status === 'pending_review'
+    ) {
+      updateData.reviewNote = null;
     }
 
     // 초판 publishedAt만 설정

@@ -10,6 +10,7 @@ import {
   promoteDueScheduledArticles,
   saveArticleVersion,
 } from '@/lib/article-lifecycle';
+import { parseArticleStatus } from '@/lib/article-status';
 
 export const runtime = 'edge';
 
@@ -24,11 +25,6 @@ function parseCategoryId(raw: FormDataEntryValue | null) {
   if (raw === null || raw === undefined || raw === '') return null;
   const n = parseInt(String(raw), 10);
   return Number.isFinite(n) ? n : null;
-}
-
-function parseStatus(raw: string | null | undefined): 'draft' | 'scheduled' | 'published' {
-  if (raw === 'published' || raw === 'scheduled' || raw === 'draft') return raw;
-  return 'draft';
 }
 
 function parseScheduledAt(raw: FormDataEntryValue | null, status: string) {
@@ -61,11 +57,24 @@ export async function GET(req: Request) {
     const endDate = (searchParams.get('endDate') || '').trim();
 
     const filters = [];
-    if (status === 'draft' || status === 'scheduled' || status === 'published') {
+    if (
+      status === 'draft' ||
+      status === 'scheduled' ||
+      status === 'published' ||
+      status === 'pending_review'
+    ) {
       filters.push(eq(articles.status, status));
     } else if (status === 'queue') {
-      // 임시+예약
-      filters.push(or(eq(articles.status, 'draft'), eq(articles.status, 'scheduled')));
+      // 임시·검토·예약
+      filters.push(
+        or(
+          eq(articles.status, 'draft'),
+          eq(articles.status, 'pending_review'),
+          eq(articles.status, 'scheduled'),
+        ),
+      );
+    } else if (status === 'review') {
+      filters.push(eq(articles.status, 'pending_review'));
     }
 
     if (q) {
@@ -115,6 +124,7 @@ export async function GET(req: Request) {
       targetSites: articles.targetSites,
       scheduledAt: articles.scheduledAt,
       publishedAt: articles.publishedAt,
+      reviewNote: articles.reviewNote,
       updatedAt: articles.updatedAt,
       ...(includeContent ? { content: articles.content } : { content: sql<string>`''`.as('content') }),
     };
@@ -197,7 +207,7 @@ export async function PUT(req: Request) {
     const password = formData.get('password') as string | null;
     const title = formData.get('title') as string;
     const contentRaw = formData.get('content') as string;
-    const status = parseStatus(formData.get('status') as string);
+    const status = parseArticleStatus(formData.get('status') as string);
     const slug = formData.get('slug') as string;
     const targetSites = parseTargetSites(formData.get('targetSites') as string | null);
     const thumbnail = formData.get('thumbnail') as File | null;
@@ -205,6 +215,7 @@ export async function PUT(req: Request) {
     const categoryId = parseCategoryId(formData.get('categoryId'));
     const excerptRaw = (formData.get('excerpt') as string) || '';
     const seoKeywordsRaw = (formData.get('seoKeywords') as string) || '';
+    const reviewNoteRaw = ((formData.get('reviewNote') as string) || '').trim();
     const scheduledAt = parseScheduledAt(formData.get('scheduledAt'), status);
     const skipVersion = formData.get('skipVersion') === '1';
     const autosave = formData.get('autosave') === '1';
@@ -278,17 +289,30 @@ export async function PUT(req: Request) {
       updatedAt: new Date(),
     };
 
+    // 검토 메모: 반려(draft+메모) 시 저장, 승인·공개·예약·재제출 시 비움
+    if (status === 'draft' && reviewNoteRaw) {
+      updateData.reviewNote = reviewNoteRaw;
+    } else if (status === 'published' || status === 'scheduled' || status === 'pending_review') {
+      updateData.reviewNote = null;
+    } else if (formData.has('reviewNote')) {
+      updateData.reviewNote = reviewNoteRaw || null;
+    }
+
     // 초판 publishedAt만 설정 — 이후 개정해도 유지
     if (status === 'published' && !oldArticle.publishedAt) {
       updateData.publishedAt = new Date();
     }
-    if (status === 'scheduled') {
-      // 예약 대기 중에는 publishedAt 건드리지 않음
-    }
 
     await db.update(articles).set(updateData).where(eq(articles.id, articleId)).run();
 
-    return NextResponse.json({ success: true, message: '기사가 수정되었습니다.' });
+    const message =
+      status === 'pending_review'
+        ? '검토 요청으로 저장되었습니다.'
+        : status === 'draft' && reviewNoteRaw
+          ? '반려되어 임시저장으로 돌아갔습니다.'
+          : '기사가 수정되었습니다.';
+
+    return NextResponse.json({ success: true, message });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '수정 오류';
     return NextResponse.json({ success: false, message }, { status: 500 });
@@ -303,13 +327,14 @@ export async function POST(req: Request) {
     const slug = formData.get('slug') as string;
     const contentRaw = formData.get('content') as string;
     const categoryId = parseCategoryId(formData.get('categoryId'));
-    const status = parseStatus((formData.get('status') as string) || 'draft');
+    const status = parseArticleStatus((formData.get('status') as string) || 'draft');
     const authorId = (formData.get('authorId') as string) || 'admin';
     const password = formData.get('password') as string | null;
     const targetSites = parseTargetSites(formData.get('targetSites') as string | null);
     const thumbnail = formData.get('thumbnail') as Blob | null;
     const excerptRaw = (formData.get('excerpt') as string) || '';
     const seoKeywordsRaw = (formData.get('seoKeywords') as string) || '';
+    const reviewNoteRaw = ((formData.get('reviewNote') as string) || '').trim();
     const scheduledAt = parseScheduledAt(formData.get('scheduledAt'), status);
 
     const auth = await assertAdminOrPassword(password);
@@ -371,6 +396,7 @@ export async function POST(req: Request) {
       thumbnailKey,
       scheduledAt: status === 'scheduled' ? scheduledAt : null,
       publishedAt: status === 'published' ? new Date() : null,
+      reviewNote: status === 'draft' && reviewNoteRaw ? reviewNoteRaw : null,
     };
 
     const result = await db.insert(articles).values(newArticle).returning().get();
@@ -380,7 +406,9 @@ export async function POST(req: Request) {
       message:
         status === 'scheduled'
           ? '기사가 예약 발행으로 등록되었습니다.'
-          : '기사가 성공적으로 등록되었습니다.',
+          : status === 'pending_review'
+            ? '기사가 검토 요청으로 등록되었습니다.'
+            : '기사가 성공적으로 등록되었습니다.',
       article: result,
     });
   } catch (error: unknown) {

@@ -29,13 +29,17 @@ export const articles = sqliteTable('articles', {
   categoryId: integer('category_id').references(() => categories.id),
   authorId: text('author_id').notNull().references(() => users.id),
   thumbnailKey: text('thumbnail_key'), // R2 object key
-  status: text('status', { enum: ['draft', 'scheduled', 'published'] }).default('draft'),
+  status: text('status', {
+    enum: ['draft', 'pending_review', 'scheduled', 'published'],
+  }).default('draft'),
   // 게시 대상 사이트: 'times'(3D프린팅타임즈), 'wow3d'(와우3D프린팅타임즈), 'both'(동시 게시)
   targetSites: text('target_sites', { enum: ['times', 'wow3d', 'both'] }).default('both').notNull(),
   /** 예약 발행 시각 (status=scheduled) */
   scheduledAt: integer('scheduled_at', { mode: 'timestamp' }),
   /** 초판 공개 시각 — 이후 개정해도 유지 */
   publishedAt: integer('published_at', { mode: 'timestamp' }),
+  /** 반려·검토 피드백 (승인 시 비움) */
+  reviewNote: text('review_note'),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).$onUpdate(() => new Date()),
 });
 

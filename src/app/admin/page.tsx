@@ -17,6 +17,11 @@ import {
   Tags
 } from 'lucide-react';
 import { autoExcerptFromContent, ensureHtmlContent, toSeoSlug } from '@/lib/content-format';
+import {
+  articleStatusBadgeClass,
+  articleStatusLabel,
+  type ArticleStatus,
+} from '@/lib/article-status';
 
 const TiptapEditor = dynamic(() => import('@/components/TiptapEditor'), { 
   ssr: false,
@@ -77,7 +82,7 @@ export default function AdminPage() {
   const [success, setSuccess] = useState('');
   const [articles, setArticles] = useState<any[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [activeTab, setActiveTab] = useState<'all' | 'draft'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'draft' | 'review'>('all');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [clearThumbnail, setClearThumbnail] = useState(false);
@@ -114,6 +119,7 @@ export default function AdminPage() {
     excerpt: '',
     seoKeywords: '',
     scheduledAt: '',
+    reviewNote: '',
   });
 
   // 수정용 기사 데이터 로드 (목록은 본문 제외 → 단건 API로 본문 조회)
@@ -139,6 +145,7 @@ export default function AdminPage() {
         excerpt: full.excerpt || '',
         seoKeywords: full.seoKeywords || '',
         scheduledAt: toDatetimeLocalValue(full.scheduledAt),
+        reviewNote: full.reviewNote || '',
       });
       setThumbnailPreview(
         full.thumbnailKey
@@ -181,6 +188,7 @@ export default function AdminPage() {
       excerpt: '',
       seoKeywords: '',
       scheduledAt: '',
+      reviewNote: '',
     });
     setThumbnailFile(null);
     setThumbnailPreview(null);
@@ -210,7 +218,10 @@ export default function AdminPage() {
       if (formData.password) params.set('password', formData.password);
       params.set('page', String(currentPage));
       params.set('limit', String(itemsPerPage));
-      params.set('status', activeTab === 'draft' ? 'queue' : 'all');
+      params.set(
+        'status',
+        activeTab === 'draft' ? 'queue' : activeTab === 'review' ? 'review' : 'all',
+      );
       if (debouncedSearch) params.set('q', debouncedSearch);
       if (startDate) params.set('startDate', startDate);
       if (endDate) params.set('endDate', endDate);
@@ -463,37 +474,45 @@ export default function AdminPage() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistArticle = async (overrides?: {
+    status?: ArticleStatus;
+    reviewNote?: string;
+    scheduledAt?: string;
+  }) => {
     setError('');
     setSuccess('');
     setSubmitting(true);
 
-    try {
-      const data = new FormData();
-      // 수정 시 ID 추가
-      if (editingId) {
-        data.append('id', editingId.toString());
-      }
-      
-      data.append('title', formData.title);
-      data.append('slug', formData.slug || toSeoSlug(formData.title) || `article-${Date.now()}`);
-      data.append('content', ensureHtmlContent(formData.content));
-      data.append('status', formData.status);
-      data.append('password', formData.password);
-      data.append('excerpt', formData.excerpt || autoExcerptFromContent(formData.content));
-      data.append('seoKeywords', formData.seoKeywords);
-      if (formData.categoryId) data.append('categoryId', formData.categoryId);
-      if (formData.status === 'scheduled' && formData.scheduledAt) {
-        data.append('scheduledAt', new Date(formData.scheduledAt).toISOString());
-      }
+    const nextStatus = overrides?.status || (formData.status as ArticleStatus);
+    const nextReviewNote =
+      overrides?.reviewNote !== undefined ? overrides.reviewNote : formData.reviewNote;
+    const nextScheduledAt = overrides?.scheduledAt ?? formData.scheduledAt;
 
-      // 게시 대상 사이트 (미선택 시 both 유지하지 않고 경고)
+    try {
       if (!publishToTimes && !publishToWow3d) {
         setError('게시 대상 사이트를 하나 이상 선택하세요.');
         setSubmitting(false);
-        return;
+        return false;
       }
+
+      const data = new FormData();
+      if (editingId) {
+        data.append('id', editingId.toString());
+      }
+
+      data.append('title', formData.title);
+      data.append('slug', formData.slug || toSeoSlug(formData.title) || `article-${Date.now()}`);
+      data.append('content', ensureHtmlContent(formData.content));
+      data.append('status', nextStatus);
+      data.append('password', formData.password);
+      data.append('excerpt', formData.excerpt || autoExcerptFromContent(formData.content));
+      data.append('seoKeywords', formData.seoKeywords);
+      data.append('reviewNote', nextReviewNote || '');
+      if (formData.categoryId) data.append('categoryId', formData.categoryId);
+      if (nextStatus === 'scheduled' && nextScheduledAt) {
+        data.append('scheduledAt', new Date(nextScheduledAt).toISOString());
+      }
+
       let targetSites = 'both';
       if (publishToTimes && !publishToWow3d) targetSites = 'times';
       if (!publishToTimes && publishToWow3d) targetSites = 'wow3d';
@@ -511,10 +530,10 @@ export default function AdminPage() {
         body: data,
       });
 
-      const result = await res.json() as any;
+      const result = (await res.json()) as { success?: boolean; message?: string };
 
       if (res.ok && result.success) {
-        setSuccess(editingId ? '기사가 성공적으로 수정되었습니다!' : '기사가 성공적으로 등록되었습니다!');
+        setSuccess(result.message || (editingId ? '수정되었습니다.' : '등록되었습니다.'));
         try {
           localStorage.removeItem(ADMIN_DRAFT_KEY);
         } catch {
@@ -523,14 +542,44 @@ export default function AdminPage() {
         setLocalDraftBanner(null);
         fetchArticles();
         handleCancelEdit();
-      } else {
-        setError(result.message || '작업에 실패했습니다.');
+        return true;
       }
-    } catch (err: any) {
+      setError(result.message || '작업에 실패했습니다.');
+      return false;
+    } catch {
       setError('서버와 통신 중 문제가 발생했습니다.');
+      return false;
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistArticle();
+  };
+
+  const requestReview = async () => {
+    if (!formData.title.trim() || !formData.content.trim()) {
+      setError('제목과 본문을 채운 뒤 검토 요청하세요.');
+      return;
+    }
+    await persistArticle({ status: 'pending_review', reviewNote: '' });
+  };
+
+  const approvePublish = async () => {
+    if (!confirm('검토를 승인하고 바로 공개할까요?')) return;
+    await persistArticle({ status: 'published', reviewNote: '' });
+  };
+
+  const rejectReview = async () => {
+    const note = window.prompt('반려 사유를 입력하세요 (작성자에게 표시됩니다)', formData.reviewNote || '');
+    if (note === null) return;
+    if (!note.trim()) {
+      setError('반려 사유를 입력해 주세요.');
+      return;
+    }
+    await persistArticle({ status: 'draft', reviewNote: note.trim() });
   };
 
   const selectedCategoryName = categories.find((c) => String(c.id) === formData.categoryId)?.name;
@@ -593,6 +642,7 @@ export default function AdminPage() {
                   excerpt: p.excerpt || '',
                   seoKeywords: p.seoKeywords || '',
                   scheduledAt: p.scheduledAt || '',
+                  reviewNote: p.reviewNote || '',
                 }));
                 if (localDraftBanner.editingId) setEditingId(localDraftBanner.editingId);
                 setLocalDraftBanner(null);
@@ -648,6 +698,13 @@ export default function AdminPage() {
             >
               임시
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('review')}
+              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${activeTab === 'review' ? 'bg-background shadow' : 'text-muted-foreground'}`}
+            >
+              검토
+            </button>
           </div>
           <input
             type="text"
@@ -675,15 +732,9 @@ export default function AdminPage() {
                 >
                   <div className="flex items-center gap-1.5 mb-1">
                     <span
-                      className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
-                        item.status === 'published'
-                          ? 'bg-green-50 text-green-600'
-                          : item.status === 'scheduled'
-                            ? 'bg-blue-50 text-blue-600'
-                            : 'bg-orange-50 text-orange-600'
-                      }`}
+                      className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${articleStatusBadgeClass(item.status)}`}
                     >
-                      {item.status}
+                      {articleStatusLabel(item.status)}
                     </span>
                   </div>
                   <p className="text-xs font-bold line-clamp-2 leading-snug">{item.title}</p>
@@ -775,6 +826,7 @@ export default function AdminPage() {
               className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none"
             >
               <option value="draft">임시저장 (Draft)</option>
+              <option value="pending_review">검토 요청 (Review)</option>
               <option value="scheduled">예약 발행 (Scheduled)</option>
               <option value="published">공개 (Published)</option>
             </select>
@@ -789,6 +841,44 @@ export default function AdminPage() {
                   required
                   className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none text-sm"
                 />
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2 mt-2">
+              {(formData.status === 'draft' || formData.status === 'pending_review') && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void requestReview()}
+                  className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-[10px] font-black disabled:opacity-50"
+                >
+                  검토 요청
+                </button>
+              )}
+              {formData.status === 'pending_review' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void approvePublish()}
+                    className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-[10px] font-black disabled:opacity-50"
+                  >
+                    승인·공개
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void rejectReview()}
+                    className="px-3 py-1.5 rounded-lg border border-orange-300 text-orange-700 text-[10px] font-black disabled:opacity-50"
+                  >
+                    반려
+                  </button>
+                </>
+              )}
+            </div>
+            {formData.reviewNote ? (
+              <div className="mt-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-[11px] text-orange-900">
+                <p className="font-black mb-0.5">반려·검토 메모</p>
+                <p className="leading-relaxed whitespace-pre-wrap">{formData.reviewNote}</p>
               </div>
             ) : null}
           </div>
@@ -1020,15 +1110,9 @@ export default function AdminPage() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 mb-1">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${
-                      item.status === 'published'
-                        ? 'bg-green-50 text-green-600'
-                        : item.status === 'scheduled'
-                          ? 'bg-blue-50 text-blue-600'
-                          : 'bg-orange-50 text-orange-600'
-                    }`}
+                    className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${articleStatusBadgeClass(item.status)}`}
                   >
-                    {item.status}
+                    {articleStatusLabel(item.status)}
                   </span>
                   <span className="text-[10px] text-muted-foreground uppercase">{item.targetSites}</span>
                 </div>

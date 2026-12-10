@@ -109,7 +109,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     await saveArticleVersion(db, current, '복원 전 자동 스냅샷');
 
     // 초판 publishedAt은 유지. status는 버전 값 복원하되 published면 초판일 유지.
-    const nextStatus = (version.status as 'draft' | 'scheduled' | 'published' | null) || current.status;
+    const nextStatus =
+      (version.status as 'draft' | 'pending_review' | 'scheduled' | 'published' | null) ||
+      current.status;
     await db
       .update(articles)
       .set({
