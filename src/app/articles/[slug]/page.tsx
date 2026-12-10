@@ -18,6 +18,7 @@ import {
 } from "@/lib/article-views";
 import {
   buildArticleUrl,
+  buildCanonicalArticleUrl,
   buildBreadcrumbJsonLd,
   buildFaqJsonLdFromContent,
   buildHowToJsonLdFromContent,
@@ -89,7 +90,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const headersList = await headers();
   const host = headersList.get("host") || "";
-  const { baseUrl, siteTitle, isWow3d, siteId, alternateBaseUrl, ogImage } =
+  const { baseUrl, siteTitle, isWow3d, siteId, ogImage } =
     getSiteContext(host);
   const data = await getArticleSafe(slug, siteId);
   if (!data || data.article.status !== "published") {
@@ -104,8 +105,12 @@ export async function generateMetadata({
   const cleanDescription =
     (data.article.excerpt && data.article.excerpt.trim()) ||
     stripHtmlAndMarkdown(rawContent).slice(0, 160);
-  const articleUrl = buildArticleUrl(baseUrl, data.article.slug);
-  const alternateUrl = buildArticleUrl(alternateBaseUrl, data.article.slug);
+  // 동시 게시 기사는 .co.kr을 대표 주소로 삼아 중복 색인을 막는다
+  const articleUrl = buildCanonicalArticleUrl(
+    baseUrl,
+    data.article.slug,
+    data.article.targetSites,
+  );
   const imageUrl =
     resolveAssetUrl(baseUrl, data.article.thumbnailKey) || ogImage;
   const publishedDate = toValidDate(data.article.publishedAt);
@@ -121,8 +126,6 @@ export async function generateMetadata({
 
   const byline = resolveByline(rawContent, siteTitle);
 
-  const isOnBoth = data.article.targetSites === "both";
-
   return {
     title: data.article.title,
     description: cleanDescription || `${data.article.title} | ${siteTitle}`,
@@ -135,20 +138,10 @@ export async function generateMetadata({
     category: data.category?.name,
     alternates: {
       canonical: articleUrl,
-      ...(isOnBoth
-        ? {
-            languages: {
-              "ko-KR": articleUrl,
-              "x-default": articleUrl,
-              ko: alternateUrl,
-            },
-          }
-        : {
-            languages: {
-              "ko-KR": articleUrl,
-              "x-default": articleUrl,
-            },
-          }),
+      languages: {
+        "ko-KR": articleUrl,
+        "x-default": articleUrl,
+      },
     },
     openGraph: {
       title: data.article.title,
@@ -240,6 +233,7 @@ export default async function ArticlePage({
     recordArticleView(article.id);
   }
   const articleUrl = buildArticleUrl(baseUrl, article.slug);
+  const canonicalUrl = buildCanonicalArticleUrl(baseUrl, article.slug, article.targetSites);
   const cleanDescription =
     (article.excerpt && article.excerpt.trim()) ||
     stripHtmlAndMarkdown(article.content).slice(0, 160);
@@ -260,7 +254,7 @@ export default async function ArticlePage({
     ...buildNewsArticleJsonLd({
       title: article.title,
       description: cleanDescription,
-      articleUrl,
+      articleUrl: canonicalUrl,
       imageUrl,
       siteTitle,
       baseUrl,

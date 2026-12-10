@@ -6,6 +6,7 @@ import { getNavCategories } from "@/lib/nav";
 import {
   buildArticleUrl,
   buildCategoryUrl,
+  CANONICAL_SITE_ID,
   escapeXml,
   getSiteContext,
   isIndexableSlug,
@@ -16,7 +17,7 @@ export const runtime = "edge";
 
 export async function GET(request: Request) {
   const host = request.headers.get("host") || "";
-  const { baseUrl, siteId, alternateBaseUrl } = getSiteContext(host);
+  const { baseUrl, siteId } = getSiteContext(host);
   const nowIso = new Date().toISOString();
 
   let sitemapEntries = `<?xml version="1.0" encoding="UTF-8"?>
@@ -58,6 +59,8 @@ export async function GET(request: Request) {
 
     for (const article of siteArticles) {
       if (!isIndexableSlug(article.slug)) continue;
+      // 동시 게시 기사는 대표 도메인(.co.kr) 사이트맵에만 싣는다
+      if (article.targetSites === "both" && siteId !== CANONICAL_SITE_ID) continue;
 
       const lastmod = (
         toValidDate(article.updatedAt) ||
@@ -65,7 +68,6 @@ export async function GET(request: Request) {
         new Date()
       ).toISOString();
       const loc = buildArticleUrl(baseUrl, article.slug);
-      const alternateLoc = buildArticleUrl(alternateBaseUrl, article.slug);
       const published = toValidDate(article.publishedAt);
       const isRecentNews =
         published &&
@@ -75,11 +77,6 @@ export async function GET(request: Request) {
   <url>
     <loc>${escapeXml(loc)}</loc>
     <xhtml:link rel="alternate" hreflang="ko-KR" href="${escapeXml(loc)}" />
-    ${
-      article.targetSites === "both"
-        ? `<xhtml:link rel="alternate" hreflang="ko" href="${escapeXml(alternateLoc)}" />`
-        : ""
-    }
     <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(loc)}" />
     <lastmod>${lastmod}</lastmod>
     <changefreq>weekly</changefreq>

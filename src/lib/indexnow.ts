@@ -1,5 +1,5 @@
 import { getRequestContext } from '@cloudflare/next-on-pages';
-import { buildArticleUrl } from '@/lib/seo';
+import { buildArticleUrl, CANONICAL_SITE_ID } from '@/lib/seo';
 
 /**
  * IndexNow: 기사 공개·수정 즉시 검색엔진(네이버·Bing 등)에 URL을 알린다.
@@ -45,8 +45,9 @@ export function notifyArticlePublished(article: {
   if (article.status !== 'published' || !article.slug) return;
   const slug = article.slug;
 
-  const sites = (Object.keys(SITE_HOSTS) as Array<keyof typeof SITE_HOSTS>).filter(
-    (siteId) => article.targetSites === 'both' || article.targetSites === siteId,
+  // 동시 게시 기사는 대표 도메인(.co.kr) 주소만 알린다
+  const sites = (Object.keys(SITE_HOSTS) as Array<keyof typeof SITE_HOSTS>).filter((siteId) =>
+    article.targetSites === 'both' ? siteId === CANONICAL_SITE_ID : article.targetSites === siteId,
   );
   const work = Promise.allSettled(
     sites.map((siteId) => {

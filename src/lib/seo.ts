@@ -31,6 +31,19 @@ export function getSiteContext(host: string) {
   };
 }
 
+/** 두 사이트에 함께 실리는 기사의 대표(canonical) 도메인 */
+export const CANONICAL_SITE_ID: SiteId = "times";
+export const CANONICAL_BASE_URL = "https://wow3dprinting.co.kr";
+
+/** 동시 게시 기사는 .co.kr 주소를, 한 사이트 전용 기사는 자기 주소를 대표로 쓴다 */
+export function buildCanonicalArticleUrl(
+  baseUrl: string,
+  slug: string,
+  targetSites: SiteId | "both" | string | null | undefined,
+) {
+  return buildArticleUrl(targetSites === "both" ? CANONICAL_BASE_URL : baseUrl, slug);
+}
+
 export function isArticleVisibleOnSite(
   targetSites: SiteId | "both" | string | null | undefined,
   siteId: SiteId,
