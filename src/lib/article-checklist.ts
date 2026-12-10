@@ -243,3 +243,19 @@ export function checklistScore(items: ChecklistItem[]) {
   const ok = items.filter((i) => i.severity === 'ok').length;
   return { fail, warn, ok, total: items.length };
 }
+
+/** 공개·예약 전에 반드시 고쳐야 하는 fail 항목 */
+export function getBlockingChecklistFailures(input: {
+  title?: string;
+  excerpt?: string;
+  keywords?: string;
+  content?: string;
+}) {
+  return buildArticleChecklist(input).filter((item) => item.severity === 'fail');
+}
+
+export function formatChecklistBlockMessage(failures: ChecklistItem[]) {
+  if (failures.length === 0) return '';
+  const lines = failures.map((f) => `· ${f.label}: ${f.detail}`).join('\n');
+  return `발행 전 체크리스트 실패 ${failures.length}건\n${lines}`;
+}

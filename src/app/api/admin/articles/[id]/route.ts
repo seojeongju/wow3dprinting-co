@@ -8,6 +8,10 @@ import {
   extractAssetKeysFromHtml,
   saveArticleVersion,
 } from '@/lib/article-lifecycle';
+import {
+  formatChecklistBlockMessage,
+  getBlockingChecklistFailures,
+} from '@/lib/article-checklist';
 import { assertPublishPermission, parseArticleStatus } from '@/lib/article-status';
 
 export const runtime = 'edge';
@@ -98,6 +102,21 @@ export async function PATCH(
     );
     if (!publishGate.ok) {
       return NextResponse.json({ message: publishGate.message }, { status: 403 });
+    }
+
+    if (nextStatus === 'published' || nextStatus === 'scheduled') {
+      const failures = getBlockingChecklistFailures({
+        title: body.title ?? oldArticle.title,
+        excerpt: body.excerpt ?? oldArticle.excerpt ?? '',
+        keywords: body.seoKeywords ?? oldArticle.seoKeywords ?? '',
+        content: body.content ?? oldArticle.content,
+      });
+      if (failures.length > 0) {
+        return NextResponse.json(
+          { message: formatChecklistBlockMessage(failures) },
+          { status: 400 },
+        );
+      }
     }
 
     await saveArticleVersion(db, oldArticle, '인라인 수정 전 스냅샷');

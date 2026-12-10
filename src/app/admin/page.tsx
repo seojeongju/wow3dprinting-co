@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { autoExcerptFromContent, ensureHtmlContent, toSeoSlug } from '@/lib/content-format';
 import {
+  formatChecklistBlockMessage,
+  getBlockingChecklistFailures,
+} from '@/lib/article-checklist';
+import {
   articleStatusBadgeClass,
   articleStatusLabel,
   canPublishRole,
@@ -533,6 +537,21 @@ export default function AdminPage() {
         return false;
       }
 
+      if (nextStatus === 'published' || nextStatus === 'scheduled') {
+        const failures = getBlockingChecklistFailures({
+          title: formData.title,
+          excerpt: formData.excerpt,
+          keywords: formData.seoKeywords,
+          content: formData.content,
+        });
+        if (failures.length > 0) {
+          setError(formatChecklistBlockMessage(failures));
+          setRightTab('check');
+          setSubmitting(false);
+          return false;
+        }
+      }
+
       const data = new FormData();
       if (editingId) {
         data.append('id', editingId.toString());
@@ -716,7 +735,7 @@ export default function AdminPage() {
       )}
       
       {error && (
-        <div className="bg-destructive/10 text-destructive p-4 rounded-md mb-4 font-bold text-sm">
+        <div className="bg-destructive/10 text-destructive p-4 rounded-md mb-4 font-bold text-sm whitespace-pre-wrap">
           {error}
         </div>
       )}

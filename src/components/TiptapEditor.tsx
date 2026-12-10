@@ -589,7 +589,7 @@ export default function TiptapEditor({
             icon={<Link2 className="w-6 h-6" />}
             label="관련"
           />
-          <ToolbarButton onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} icon={<TableIcon className="w-6 h-6" />} label="표" />
+          <ToolbarButton onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} icon={<TableIcon className="w-6 h-6" />} label="표" active={editor.isActive('table')} />
           <ToolbarButton
             onClick={() => {
               editor.chain().focus().insertContent('/').run();
@@ -607,6 +607,24 @@ export default function TiptapEditor({
           <button type="button" onClick={() => editor.chain().focus().redo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Redo className="w-5 h-5 text-gray-500" /></button>
         </div>
       </div>
+
+      {editor.isActive('table') && (
+        <div className="px-6 py-2.5 border-b bg-sky-50/70 flex flex-wrap items-center gap-1.5">
+          <span className="text-[9px] font-black uppercase tracking-widest text-sky-800 mr-1">표 편집</span>
+          <button type="button" onClick={() => editor.chain().focus().addColumnBefore().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">열←</button>
+          <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">열→</button>
+          <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black text-red-600 hover:border-red-300">열삭제</button>
+          <span className="w-px h-4 bg-sky-200 mx-0.5" />
+          <button type="button" onClick={() => editor.chain().focus().addRowBefore().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">행↑</button>
+          <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">행↓</button>
+          <button type="button" onClick={() => editor.chain().focus().deleteRow().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black text-red-600 hover:border-red-300">행삭제</button>
+          <span className="w-px h-4 bg-sky-200 mx-0.5" />
+          <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">헤더행</button>
+          <button type="button" onClick={() => editor.chain().focus().mergeCells().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">병합</button>
+          <button type="button" onClick={() => editor.chain().focus().splitCell().run()} className="px-2 py-1 rounded-lg border bg-white text-[9px] font-black hover:border-sky-400">분할</button>
+          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()} className="ml-auto px-2 py-1 rounded-lg border border-red-200 bg-white text-[9px] font-black text-red-600 hover:bg-red-50">표 삭제</button>
+        </div>
+      )}
 
       <div className="bg-white px-8 py-4 border-b flex items-center gap-4 sticky top-0 z-10 backdrop-blur-md bg-white/80">
         <div className="flex items-center bg-gray-50 rounded-2xl p-1 gap-1">
@@ -706,6 +724,23 @@ export default function TiptapEditor({
           />
         )}
         {editor && (
+          <BubbleMenu
+            editor={editor}
+            shouldShow={({ editor }: any) => editor.isActive('table')}
+          >
+            <div className="bg-white border shadow-2xl rounded-2xl flex flex-wrap items-center p-2 gap-1 backdrop-blur-xl bg-white/95 max-w-[460px]">
+              <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()} className="px-2 py-1.5 rounded-xl text-[9px] font-black hover:bg-sky-50">+열</button>
+              <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()} className="px-2 py-1.5 rounded-xl text-[9px] font-black hover:bg-sky-50">+행</button>
+              <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()} className="px-2 py-1.5 rounded-xl text-[9px] font-black text-red-600 hover:bg-red-50">-열</button>
+              <button type="button" onClick={() => editor.chain().focus().deleteRow().run()} className="px-2 py-1.5 rounded-xl text-[9px] font-black text-red-600 hover:bg-red-50">-행</button>
+              <div className="w-px h-5 bg-gray-200 mx-0.5" />
+              <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()} className="px-2 py-1.5 rounded-xl text-[9px] font-black hover:bg-sky-50">헤더</button>
+              <button type="button" onClick={() => editor.chain().focus().mergeCells().run()} className="px-2 py-1.5 rounded-xl text-[9px] font-black hover:bg-sky-50">병합</button>
+              <button type="button" onClick={() => editor.chain().focus().deleteTable().run()} className="p-2 hover:bg-red-50 rounded-xl text-red-500" title="표 삭제"><Trash2 className="w-4 h-4" /></button>
+            </div>
+          </BubbleMenu>
+        )}
+        {editor && (
           <BubbleMenu 
             editor={editor} 
             shouldShow={({ editor }: any) => editor.isActive('image') || editor.isActive('video')}
@@ -733,7 +768,9 @@ export default function TiptapEditor({
           <BubbleMenu
             editor={editor}
             shouldShow={({ editor, state }: any) => {
-              if (editor.isActive('image') || editor.isActive('video')) return false;
+              if (editor.isActive('image') || editor.isActive('video') || editor.isActive('table')) {
+                return false;
+              }
               const { empty, from, to } = state.selection;
               if (empty || to - from < 2) return false;
               return true;

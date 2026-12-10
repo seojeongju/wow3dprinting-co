@@ -10,6 +10,10 @@ import {
   promoteDueScheduledArticles,
   saveArticleVersion,
 } from '@/lib/article-lifecycle';
+import {
+  formatChecklistBlockMessage,
+  getBlockingChecklistFailures,
+} from '@/lib/article-checklist';
 import { assertPublishPermission, parseArticleStatus } from '@/lib/article-status';
 
 export const runtime = 'edge';
@@ -257,6 +261,21 @@ export async function PUT(req: Request) {
     const excerpt = excerptRaw.trim() || autoExcerptFromContent(content) || null;
     const seoKeywords = normalizeKeywords(seoKeywordsRaw).join(', ') || null;
 
+    if (!autosave && (status === 'published' || status === 'scheduled')) {
+      const failures = getBlockingChecklistFailures({
+        title,
+        excerpt: excerpt || '',
+        keywords: seoKeywords || '',
+        content,
+      });
+      if (failures.length > 0) {
+        return NextResponse.json(
+          { success: false, message: formatChecklistBlockMessage(failures) },
+          { status: 400 },
+        );
+      }
+    }
+
     let thumbnailKey = oldArticle.thumbnailKey;
     if (clearThumbnail) {
       if (oldArticle.thumbnailKey && !oldArticle.thumbnailKey.startsWith('http')) {
@@ -366,6 +385,21 @@ export async function POST(req: Request) {
     const content = ensureHtmlContent(contentRaw);
     const excerpt = excerptRaw.trim() || autoExcerptFromContent(content) || null;
     const seoKeywords = normalizeKeywords(seoKeywordsRaw).join(', ') || null;
+
+    if (status === 'published' || status === 'scheduled') {
+      const failures = getBlockingChecklistFailures({
+        title,
+        excerpt: excerpt || '',
+        keywords: seoKeywords || '',
+        content,
+      });
+      if (failures.length > 0) {
+        return NextResponse.json(
+          { success: false, message: formatChecklistBlockMessage(failures) },
+          { status: 400 },
+        );
+      }
+    }
 
     const context = getRequestContext() as { env: { MEDIA: R2Bucket } };
     const env = context.env;

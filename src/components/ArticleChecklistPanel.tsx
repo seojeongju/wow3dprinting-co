@@ -46,6 +46,15 @@ export default function ArticleChecklistPanel({
           OK {score.ok} · WARN {score.warn} · FAIL {score.fail}
         </span>
       </div>
+      {score.fail > 0 ? (
+        <p className="text-[10px] font-bold text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
+          FAIL {score.fail}건 — 공개·예약 발행이 차단됩니다.
+        </p>
+      ) : (
+        <p className="text-[10px] text-muted-foreground">
+          FAIL이 없어야 공개·예약할 수 있습니다. WARN은 권장 개선입니다.
+        </p>
+      )}
       <ul className="space-y-2 max-h-72 overflow-y-auto">
         {items.map((item) => {
           const Icon = iconFor[item.severity];
