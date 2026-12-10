@@ -9,6 +9,7 @@ import ArticleEditor from "@/components/ArticleEditor";
 import ArticleView from "@/components/ArticleView";
 import { stripHtmlAndMarkdown } from "@/lib/text-utils";
 import { normalizeKeywords } from "@/lib/content-format";
+import { resolveByline } from "@/lib/byline";
 import {
   buildArticleUrl,
   buildBreadcrumbJsonLd,
@@ -87,7 +88,7 @@ export async function generateMetadata({
   const data = await getArticleSafe(slug, siteId);
   if (!data || data.article.status !== "published") {
     return {
-      title: "Article Not Found",
+      title: "기사를 찾을 수 없습니다",
       robots: { index: false, follow: false },
     };
   }
@@ -112,13 +113,17 @@ export async function generateMetadata({
     "적층 제조",
   ].filter(Boolean) as string[];
 
+  const byline = resolveByline(rawContent, siteTitle);
+
   const isOnBoth = data.article.targetSites === "both";
 
   return {
     title: data.article.title,
     description: cleanDescription || `${data.article.title} | ${siteTitle}`,
     keywords,
-    authors: [{ name: siteTitle, url: baseUrl }],
+    authors: [
+      byline.isPerson ? { name: byline.name } : { name: siteTitle, url: baseUrl },
+    ],
     creator: siteTitle,
     publisher: siteTitle,
     category: data.category?.name,
@@ -221,6 +226,7 @@ export default async function ArticlePage({
     "3D 프린팅",
   ].filter(Boolean) as string[];
   const citations = extractCitationUrls(article.content);
+  const byline = resolveByline(article.content, siteTitle);
 
   const newsJsonLd = {
     ...buildNewsArticleJsonLd({
@@ -236,6 +242,7 @@ export default async function ArticlePage({
       modifiedAt: modifiedDate?.toISOString() ?? null,
       articleBody: plainBody,
       keywords: articleKeywords,
+      authorName: byline.isPerson ? byline.name.replace(/\s?기자$/, "") : null,
     }),
     ...(citations.length
       ? { citation: citations.map((url) => ({ "@type": "CreativeWork", url })) }
@@ -281,7 +288,12 @@ export default async function ArticlePage({
 
       {/* 크롤러/일반 독자: 서버 렌더 뷰 (noindex 유발 SSR 오류 방지) */}
       {!isAdmin ? (
-        <ArticleView article={article} category={category} />
+        <ArticleView
+          article={article}
+          category={category}
+          byline={byline}
+          siteTitle={siteTitle}
+        />
       ) : (
         <ArticleEditor article={article} category={category} isAdmin={isAdmin} />
       )}

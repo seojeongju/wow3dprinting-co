@@ -1,6 +1,7 @@
+import Link from 'next/link';
 import ServerMarkdown from '@/components/ServerMarkdown';
-import { format } from 'date-fns';
 import { toValidDate } from '@/lib/seo';
+import type { Byline } from '@/lib/byline';
 
 import InteractiveArticleImage from '@/components/InteractiveArticleImage';
 
@@ -8,12 +9,14 @@ interface ArticleViewProps {
   article: {
     title: string;
     content: string;
-    authorId?: string | null;
     thumbnailKey?: string | null;
     publishedAt?: Date | string | number | null;
+    updatedAt?: Date | string | number | null;
     status?: string | null;
   };
   category?: { name: string; slug?: string } | null;
+  byline: Byline;
+  siteTitle: string;
 }
 
 function resolveImageSrc(key?: string | null) {
@@ -25,52 +28,86 @@ function resolveImageSrc(key?: string | null) {
   return `/api/assets/${rawUrl}`;
 }
 
+// Edge 런타임은 UTC라 한국 시간으로 고정해 표기한다
+function formatKst(date: Date) {
+  const parts = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}.${get('month')}.${get('day')} ${get('hour')}:${get('minute')}`;
+}
+
 /**
  * 검색엔진/AI 크롤러용 서버 렌더 기사 뷰.
  * 클라이언트 에디터와 분리해 SSR 실패·noindex를 방지합니다.
  */
-export default function ArticleView({ article, category }: ArticleViewProps) {
-  const safeAuthor =
-    typeof article.authorId === 'string' && article.authorId.trim().length > 0
-      ? article.authorId.toUpperCase()
-      : '관리자';
-
+export default function ArticleView({ article, category, byline, siteTitle }: ArticleViewProps) {
   const published = toValidDate(article.publishedAt);
-  const publishedLabel = published
-    ? format(published, 'yyyy년 M월 d일')
-    : '최근';
+  const updated = toValidDate(article.updatedAt);
+  const showUpdated =
+    !!published && !!updated && updated.getTime() - published.getTime() > 60_000;
 
   const imageSrc = resolveImageSrc(article.thumbnailKey);
+  const categoryHref = category?.slug ? `/category/${category.slug}` : null;
 
   return (
-    <article className="container mx-auto px-4 md:px-6 py-12 md:py-20 max-w-4xl">
-      <header className="mb-14 flex flex-col gap-6">
-        <div className="flex items-center gap-3">
-          {category?.name ? (
-            <span className="w-fit text-[10px] font-black uppercase tracking-[0.3em] text-primary bg-primary/10 px-4 py-1.5 rounded-full">
-              {category.name}
-            </span>
-          ) : null}
-          <div className="h-px w-8 bg-muted-foreground/20" />
-          <span className="text-[10px] font-bold text-muted-foreground tracking-widest uppercase opacity-40">
-            상태: {article.status === 'published' ? '공개됨' : '임시저장'}
-          </span>
-        </div>
+    <article className="container mx-auto px-4 md:px-6 py-10 md:py-16 max-w-3xl">
+      <header className="mb-10 flex flex-col gap-5">
+        <nav aria-label="현재 위치" className="text-sm text-muted-foreground">
+          <ol className="flex flex-wrap items-center gap-2">
+            <li>
+              <Link href="/" className="hover:text-foreground hover:underline">홈</Link>
+            </li>
+            {category?.name ? (
+              <>
+                <li aria-hidden="true">›</li>
+                <li>
+                  {categoryHref ? (
+                    <Link href={categoryHref} className="font-bold text-foreground hover:underline">
+                      {category.name}
+                    </Link>
+                  ) : (
+                    <span className="font-bold text-foreground">{category.name}</span>
+                  )}
+                </li>
+              </>
+            ) : null}
+          </ol>
+        </nav>
 
-        <h1 className="text-4xl md:text-5xl font-black tracking-tighter leading-tight italic">
+        {article.status && article.status !== 'published' ? (
+          <p className="w-fit rounded-full bg-muted px-3 py-1 text-xs font-bold text-muted-foreground">
+            미발행 기사 (관리자에게만 보입니다)
+          </p>
+        ) : null}
+
+        <h1 className="text-3xl md:text-[2.5rem] font-black tracking-tight leading-[1.3]">
           {article.title}
         </h1>
 
-        <div className="flex items-center justify-between border-y py-6 mt-4">
-          <div className="flex flex-col">
-            <span className="font-bold text-foreground">작성: {safeAuthor}</span>
-            <time dateTime={published?.toISOString()}>게시일: {publishedLabel}</time>
-          </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y py-4 text-sm text-muted-foreground">
+          <span className="font-bold text-foreground">{byline.name}</span>
+          {published ? (
+            <span>
+              입력 <time dateTime={published.toISOString()}>{formatKst(published)}</time>
+            </span>
+          ) : null}
+          {showUpdated && updated ? (
+            <span>
+              수정 <time dateTime={updated.toISOString()}>{formatKst(updated)}</time>
+            </span>
+          ) : null}
         </div>
       </header>
 
       {imageSrc ? (
-        <div className="mb-12">
+        <div className="mb-10">
           <InteractiveArticleImage
             src={imageSrc}
             alt={article.title}
@@ -79,16 +116,10 @@ export default function ArticleView({ article, category }: ArticleViewProps) {
         </div>
       ) : null}
 
-      <div className="prose prose-lg prose-zinc max-w-none w-full min-w-0 overflow-x-hidden break-words whitespace-pre-line prose-headings:font-black prose-headings:tracking-tighter prose-headings:italic prose-p:leading-relaxed prose-img:max-w-full prose-img:h-auto prose-img:rounded-[2.5rem] prose-img:shadow-2xl prose-img:mx-auto">
-        <ServerMarkdown content={article.content || ''} />
-      </div>
+      <ServerMarkdown content={article.content || ''} />
 
-      <footer className="mt-20 border-t pt-12">
-        <h2 className="text-sm font-bold uppercase tracking-widest mb-6">전문가 분석 및 인사이트</h2>
-        <p className="text-muted-foreground text-sm italic">
-          3D프린팅타임즈는 인공지능과 제조 기술의 융합을 지속적으로 모니터링합니다.
-          추가적인 후속 리포트를 기대해 주세요.
-        </p>
+      <footer className="mt-16 border-t pt-6 text-sm text-muted-foreground">
+        <p>저작권자 © {siteTitle}. 무단 전재 및 재배포를 금합니다.</p>
       </footer>
     </article>
   );

@@ -32,6 +32,18 @@ Disallow: /api/admin/
 User-agent: Googlebot-Image
 Allow: /api/assets/
 
+# AI 검색·답변 엔진 (인용·출처 노출용) — 명시적 허용
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+Allow: /
+Allow: /api/assets/
+Disallow: /admin/
+Disallow: /api/admin/
+
 Sitemap: ${baseUrl}/sitemap.xml
 `;
 

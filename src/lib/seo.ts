@@ -128,14 +128,6 @@ export function buildWebsiteJsonLd(opts: {
     url: opts.baseUrl,
     description: opts.description,
     inLanguage: "ko-KR",
-    potentialAction: {
-      "@type": "SearchAction",
-      target: {
-        "@type": "EntryPoint",
-        urlTemplate: `${opts.baseUrl}/?q={search_term_string}`,
-      },
-      "query-input": "required name=search_term_string",
-    },
   };
 }
 
@@ -167,6 +159,8 @@ export function buildNewsArticleJsonLd(opts: {
   modifiedAt?: string | null;
   articleBody?: string | null;
   keywords?: string[];
+  /** 실명 기자 바이라인. 없으면 매체(Organization)를 저자로 둔다 */
+  authorName?: string | null;
 }) {
   return {
     "@context": "https://schema.org",
@@ -192,11 +186,22 @@ export function buildNewsArticleJsonLd(opts: {
       "@type": "SpeakableSpecification",
       cssSelector: ["h1", "article p"],
     },
-    author: {
-      "@type": "Organization",
-      name: opts.siteTitle,
-      url: opts.baseUrl,
-    },
+    author: opts.authorName
+      ? {
+          "@type": "Person",
+          name: opts.authorName,
+          jobTitle: "기자",
+          worksFor: {
+            "@type": "NewsMediaOrganization",
+            name: opts.siteTitle,
+            url: opts.baseUrl,
+          },
+        }
+      : {
+          "@type": "Organization",
+          name: opts.siteTitle,
+          url: opts.baseUrl,
+        },
     publisher: {
       "@type": "NewsMediaOrganization",
       name: opts.siteTitle,

@@ -1,4 +1,5 @@
 import ArticleContentContainer from '@/components/ArticleContentContainer';
+import { sanitizeArticleHtml } from '@/lib/sanitize-html';
 
 interface ServerMarkdownProps {
   content: string;
@@ -85,12 +86,14 @@ function markdownToHtml(markdown: string) {
  */
 export default function ServerMarkdown({ content }: ServerMarkdownProps) {
   const value = content || "";
-  const html = looksLikeHtml(value) ? value : markdownToHtml(value);
+  const html = sanitizeArticleHtml(
+    looksLikeHtml(value) ? value : markdownToHtml(value),
+  );
 
   return (
     <ArticleContentContainer>
       <div
-        className="prose prose-zinc dark:prose-invert max-w-none w-full min-w-0 overflow-x-hidden break-words prose-headings:font-black prose-headings:tracking-tighter prose-p:leading-relaxed prose-p:text-lg prose-img:max-w-full prose-img:h-auto prose-img:rounded-[2.5rem] prose-img:shadow-2xl [&_img]:max-w-full [&_img]:h-auto [&_img]:mx-auto [&_img]:my-8"
+        className="prose prose-lg prose-zinc max-w-none w-full min-w-0 overflow-x-hidden prose-headings:font-bold prose-headings:tracking-tight prose-a:underline-offset-4 prose-img:rounded-xl [&_img]:max-w-full [&_img]:h-auto [&_img]:mx-auto [&_img]:my-8 [&_iframe]:max-w-full"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </ArticleContentContainer>
