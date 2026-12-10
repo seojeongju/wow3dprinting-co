@@ -22,6 +22,7 @@ interface ArticleViewProps {
   /** 공유 링크에 쓰는 기사 절대 주소 */
   articleUrl: string;
   related?: Array<{ article: Article; category: Category | null }>;
+  tags?: string[];
 }
 
 function resolveImageSrc(key?: string | null) {
@@ -52,7 +53,7 @@ function formatKst(date: Date) {
  * 검색엔진/AI 크롤러용 서버 렌더 기사 뷰.
  * 클라이언트 에디터와 분리해 SSR 실패·noindex를 방지합니다.
  */
-export default function ArticleView({ article, category, byline, siteTitle, articleUrl, related = [] }: ArticleViewProps) {
+export default function ArticleView({ article, category, byline, siteTitle, articleUrl, related = [], tags = [] }: ArticleViewProps) {
   const published = toValidDate(article.publishedAt);
   const updated = toValidDate(article.updatedAt);
   const showUpdated =
@@ -141,6 +142,21 @@ export default function ArticleView({ article, category, byline, siteTitle, arti
       <ServerMarkdown content={article.content || ''} />
 
       <footer className="mt-16 border-t pt-6 text-sm text-muted-foreground">
+        {tags.length > 0 ? (
+          <ul aria-label="태그" className="mb-5 flex flex-wrap gap-2">
+            {tags.map((tag) => (
+              <li key={tag}>
+                <Link
+                  href={`/tag/${encodeURIComponent(tag)}`}
+                  rel="tag"
+                  className="block rounded-full bg-muted px-3.5 py-1.5 font-medium text-foreground hover:bg-muted/70 transition-colors"
+                >
+                  #{tag}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="mb-5 flex flex-wrap items-center gap-2">
           <span className="mr-1 font-bold text-foreground">공유</span>
           {shareLinks.map((link) => (

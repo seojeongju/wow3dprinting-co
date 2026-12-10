@@ -61,6 +61,10 @@ export function buildReporterUrl(baseUrl: string, name: string) {
   return new URL(`/reporter/${encodeURIComponent(name)}`, baseUrl).toString();
 }
 
+export function buildTagUrl(baseUrl: string, tag: string) {
+  return new URL(`/tag/${encodeURIComponent(tag)}`, baseUrl).toString();
+}
+
 export function resolveAssetUrl(baseUrl: string, rawUrl?: string | null) {
   if (!rawUrl) return null;
 

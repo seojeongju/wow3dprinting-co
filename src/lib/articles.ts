@@ -1,7 +1,8 @@
 import { and, desc, eq, ne, or, sql, type AnyColumn } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { articles, categories } from '@/lib/db/schema';
+import { articles, articleVersions, categories } from '@/lib/db/schema';
 import { resolveByline } from '@/lib/byline';
+import { normalizeKeywords } from '@/lib/content-format';
 import type { SiteId } from '@/lib/seo';
 
 /** 해당 사이트에 공개된 기사 조건 */
@@ -91,10 +92,53 @@ export async function getArticlesByReporter(siteId: SiteId, name: string, siteTi
     .select({ article: articles, category: categories })
     .from(articles)
     .leftJoin(categories, eq(articles.categoryId, categories.id))
-    .where(and(publishedOnSite(siteId), likeEscaped(articles.content, `${name} 기자`)))
+    .where(
+      and(
+        publishedOnSite(siteId),
+        or(
+          likeEscaped(articles.content, `${name} 기자`),
+          likeEscaped(articles.content, `${name}기자`),
+        ),
+      ),
+    )
     .orderBy(desc(articles.publishedAt))
     .limit(200);
 
   // 본문에 이름이 언급만 된 기사는 제외하고 실제 바이라인만 남긴다
   return rows.filter((row) => resolveByline(row.article.content, siteTitle).name === `${name} 기자`);
+}
+
+/** 태그(기사 키워드)가 정확히 일치하는 기사 목록 */
+export async function getArticlesByTag(siteId: SiteId, tag: string, limit = 60) {
+  const db = getDb();
+  const wanted = tag.toLowerCase();
+  const rows = await db
+    .select({ article: articles, category: categories })
+    .from(articles)
+    .leftJoin(categories, eq(articles.categoryId, categories.id))
+    .where(and(publishedOnSite(siteId), likeEscaped(articles.seoKeywords, tag)))
+    .orderBy(desc(articles.publishedAt))
+    .limit(200);
+
+  // LIKE는 부분 일치라 "3D"가 "3D 프린터"에도 걸리므로 키워드 단위로 다시 거른다
+  return rows
+    .filter((row) =>
+      normalizeKeywords(row.article.seoKeywords).some((keyword) => keyword.toLowerCase() === wanted),
+    )
+    .slice(0, limit);
+}
+
+/** 슬러그가 바뀐 기사의 현재 슬러그 (개정 이력의 옛 슬러그로 찾는다) */
+export async function findCurrentSlugForOldSlug(siteId: SiteId, oldSlug: string) {
+  const db = getDb();
+  const rows = await db
+    .select({ slug: articles.slug })
+    .from(articleVersions)
+    .innerJoin(articles, eq(articleVersions.articleId, articles.id))
+    .where(
+      and(eq(articleVersions.slug, oldSlug), ne(articles.slug, oldSlug), publishedOnSite(siteId)),
+    )
+    .orderBy(desc(articleVersions.id))
+    .limit(1);
+  return rows[0]?.slug ?? null;
 }

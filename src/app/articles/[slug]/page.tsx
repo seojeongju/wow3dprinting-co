@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getDb } from "@/lib/db";
 import { articles, categories } from "@/lib/db/schema";
 import { and, eq, or } from "drizzle-orm";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { headers } from "next/headers";
 import { isAdmin as checkIsAdmin } from "@/lib/auth_edge";
 import ArticleEditor from "@/components/ArticleEditor";
@@ -10,7 +10,7 @@ import ArticleView from "@/components/ArticleView";
 import { stripHtmlAndMarkdown } from "@/lib/text-utils";
 import { normalizeKeywords } from "@/lib/content-format";
 import { resolveByline } from "@/lib/byline";
-import { getRelatedArticles } from "@/lib/articles";
+import { findCurrentSlugForOldSlug, getRelatedArticles } from "@/lib/articles";
 import {
   buildArticleUrl,
   buildBreadcrumbJsonLd,
@@ -203,8 +203,19 @@ export default async function ArticlePage({
     safeIsAdmin(),
   ]);
 
+  if (!data) {
+    // 슬러그가 바뀐 기사는 옛 주소를 새 주소로 영구 이동시킨다
+    const currentSlug = await findCurrentSlugForOldSlug(
+      siteId,
+      safeDecodeSlug(slug),
+    ).catch(() => null);
+    if (currentSlug) {
+      permanentRedirect(`/articles/${encodeURIComponent(currentSlug)}`);
+    }
+    notFound();
+  }
+
   if (
-    !data ||
     !isArticleVisibleOnSite(data.article.targetSites, siteId) ||
     (data.article.status !== "published" && !isAdmin)
   ) {
@@ -303,6 +314,7 @@ export default async function ArticlePage({
           siteTitle={siteTitle}
           articleUrl={articleUrl}
           related={related}
+          tags={normalizeKeywords(article.seoKeywords)}
         />
       ) : (
         <ArticleEditor article={article} category={category} isAdmin={isAdmin} />
