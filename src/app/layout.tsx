@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { Noto_Sans_KR, Geist_Mono } from "next/font/google";
+import { Noto_Sans_KR, Geist_Mono, IBM_Plex_Sans_KR, Black_Han_Sans } from "next/font/google";
 import "./globals.css";
+import "./wow3d-theme.css";
 import Header from "@/components/Header";
 import Wow3dHeader from "@/components/Wow3dHeader";
 import Footer from "@/components/Footer";
@@ -27,6 +28,21 @@ const notoLines = Noto_Sans_KR({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+});
+
+// 와우3D프린팅타임즈(.com) 전용 서체 — .co.kr에서는 내려받지 않도록 preload 하지 않는다
+const plexKr = IBM_Plex_Sans_KR({
+  variable: "--font-plex-kr",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  preload: false,
+});
+
+const blackHan = Black_Han_Sans({
+  variable: "--font-black-han",
+  subsets: ["latin"],
+  weight: "400",
+  preload: false,
 });
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -154,12 +170,10 @@ export default async function RootLayout({
   return (
     <html
       lang="ko"
-      className={`${notoLines.variable} ${geistMono.variable} h-full antialiased`}
+      data-site={isWow3d ? "wow3d" : "times"}
+      className={`${notoLines.variable} ${geistMono.variable} ${plexKr.variable} ${blackHan.variable} h-full antialiased`}
     >
-      <body
-        className="min-h-full flex flex-col font-sans"
-        style={isWow3d ? { background: "#FFFFFF" } : undefined}
-      >
+      <body className="min-h-full flex flex-col font-sans">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

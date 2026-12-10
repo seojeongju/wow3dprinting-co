@@ -136,30 +136,40 @@ export default async function Home({
 
   const totalPages = Math.ceil(totalCount / ARTICLES_PER_PAGE);
 
-  // === 와우3D프린팅타임즈 (wow3dprinting.com) 렌더링 ===
-  if (siteId === 'wow3d') {
-    return (
-      <Wow3dHomePage
-        latestData={latestData}
-        totalPages={totalPages}
-        currentPage={currentPage}
-        dbError={dbError}
-      />
-    );
-  }
-
-  // === 3D프린팅타임즈 (wow3dprinting.co.kr) 렌더링 ===
   const { baseUrl } = getSiteContext(host);
   const popular = currentPage === 1 ? await getPopularArticles(siteId, 5) : [];
-  const [heroArticle, ...remainingArticles] = latestData;
-  const sideArticles = remainingArticles.slice(0, 3);
-  const gridArticles = remainingArticles.slice(3);
   const itemListJsonLd = buildItemListJsonLd(
     latestData.map((item) => ({
       name: item.article.title,
       url: buildArticleUrl(baseUrl, item.article.slug),
     })),
   );
+
+  // === 와우3D프린팅타임즈 (wow3dprinting.com) 렌더링 ===
+  if (siteId === 'wow3d') {
+    return (
+      <>
+        {latestData.length > 0 && (
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: serializeJsonLd(itemListJsonLd) }}
+          />
+        )}
+        <Wow3dHomePage
+          latestData={latestData}
+          popular={popular}
+          totalPages={totalPages}
+          currentPage={currentPage}
+          dbError={dbError}
+        />
+      </>
+    );
+  }
+
+  // === 3D프린팅타임즈 (wow3dprinting.co.kr) 렌더링 ===
+  const [heroArticle, ...remainingArticles] = latestData;
+  const sideArticles = remainingArticles.slice(0, 3);
+  const gridArticles = remainingArticles.slice(3);
 
   return (
     <div className="container mx-auto px-4 py-10 md:px-6 md:py-12 min-h-screen">

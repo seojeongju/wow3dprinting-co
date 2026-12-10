@@ -1,319 +1,304 @@
-'use client';
-
 import Link from 'next/link';
-import { formatDistanceToNow } from 'date-fns';
-import { ko } from 'date-fns/locale';
-import { Clock, ArrowRight, TrendingUp, Cpu, Zap, Radio, Award, Layers } from 'lucide-react';
+import Image from 'next/image';
+import Pagination from '@/components/Pagination';
+import type { Article, Category } from '@/lib/db/schema';
+import { buildContactMailto, getSiteInfo } from '@/lib/site-info';
 import { getExcerpt } from '@/lib/text-utils';
-
-type Article = {
-  id: number;
-  title: string;
-  slug: string;
-  content: string;
-  categoryId?: number | null;
-  authorId?: string;
-  thumbnailKey: string | null;
-  publishedAt: Date | null;
-  updatedAt?: Date | null;
-  status: string | null;
-  targetSites: string;
-};
 
 type ArticleWithCategory = {
   article: Article;
-  category: { name: string } | null;
+  category: Category | null;
 };
 
 interface Wow3dHomePageProps {
   latestData: ArticleWithCategory[];
+  popular: Array<{ article: Article }>;
   totalPages: number;
   currentPage: number;
   dbError: string | null;
 }
 
+const THUMBNAIL_EXCLUDE = ['spacer', 'pixel', 'logo', 'icon', 'banner', 'invisible', 'dot.gif', 'loading'];
 
-function timeAgo(date: Date | null) {
-  if (!date) return '';
-  try {
-    return formatDistanceToNow(new Date(date), { addSuffix: true, locale: ko });
-  } catch { return ''; }
-}
-
-const extractValidThumbnail = (content: string) => {
-  const matches = Array.from(content.matchAll(/!\[.*?\]\(([^" \)]+).*?\)/g));
-  const excludeKeywords = ['spacer', 'pixel', 'logo', 'icon', 'banner', 'invisible', 'dot.gif', 'loading'];
-
-  for (const match of matches) {
-    let url = match[1]?.trim();
-    if (!url) continue;
-    const isInvalid = excludeKeywords.some(kw => url.toLowerCase().includes(kw));
-    if (!isInvalid) return url;
+/** 대표 이미지가 없으면 본문 첫 이미지(마크다운·HTML)를 쓴다 */
+function getThumbnailUrl(article: Article) {
+  let rawUrl = article.thumbnailKey?.trim() || null;
+  if (!rawUrl) {
+    const matches = [
+      ...Array.from(article.content.matchAll(/!\[.*?\]\(([^" \)]+).*?\)/g)),
+      ...Array.from(article.content.matchAll(/<img\b[^>]*?\ssrc=["']([^"']+)["']/gi)),
+    ];
+    for (const match of matches) {
+      const url = match[1]?.trim();
+      if (url && !THUMBNAIL_EXCLUDE.some((keyword) => url.toLowerCase().includes(keyword))) {
+        rawUrl = url;
+        break;
+      }
+    }
   }
-  return null;
-};
-
-const getProcessedImageUrl = (key: string | null, fallback: string | null) => {
-  let rawUrl = key || fallback;
   if (!rawUrl) return null;
-  rawUrl = rawUrl.trim();
   if (rawUrl.startsWith('//')) return `https:${rawUrl}`;
   if (rawUrl.startsWith('http')) return rawUrl;
   return `/api/assets/${rawUrl}`;
-};
+}
 
-// 프리미엄 이미지 렌더러 (Fallback 및 올바른 경로 처리)
-function ArticleImage({ src, fallbackContent, alt, className }: { src: string | null; fallbackContent?: string; alt: string; className?: string }) {
-  const fallback = fallbackContent ? extractValidThumbnail(fallbackContent) : null;
-  const imageSrc = getProcessedImageUrl(src, fallback);
-  
-  if (!imageSrc) return null;
+// Edge 런타임은 UTC라 한국 시간으로 고정해 표기한다
+function formatDate(date: Date) {
+  const parts = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}.${get('month')}.${get('day')}`;
+}
 
+function ArticleDate({ value, className = '' }: { value: Date | null; className?: string }) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
   return (
-    <div className={`relative overflow-hidden bg-gray-50 ${className}`}>
-      <img
-        src={imageSrc}
-        alt={alt}
-        className="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105"
-      />
-    </div>
+    <time dateTime={date.toISOString()} className={`text-sm text-muted-foreground ${className}`}>
+      {formatDate(date)}
+    </time>
   );
 }
 
-// Digital Branding Hero Component (Ultrawide - White Theme)
-function DigitalBrandingHero() {
-  return (
-    <section className="relative h-[clamp(450px,70vh,800px)] w-full rounded-[3rem] overflow-hidden shadow-[0_30px_70px_rgba(0,0,0,0.12)] mb-20 animate-in fade-in slide-in-from-top-10 duration-1000">
-      {/* Background Digital Asset */}
-      <img 
-        src="/images/wow3d-branding-hero.png" 
-        alt="WOW3D Digital Tech Intelligence" 
-        className="absolute inset-0 w-full h-full object-cover"
-      />
-      
-      {/* Premium Overlay */}
-      <div className="absolute inset-0" style={{
-        background: 'linear-gradient(to right, rgba(255,255,255,1) 10%, rgba(255,255,255,0.7) 40%, rgba(255,255,255,0) 100%)'
-      }} />
-
-      <div className="relative h-full container mx-auto px-10 flex flex-col justify-center max-w-4x">
-        <div className="flex items-center gap-4 mb-8">
-           <div className="w-12 h-12 bg-[#FF5D00] rounded-2xl flex items-center justify-center rotate-3 shadow-lg shadow-[#FF5D00]/20">
-              <Zap className="w-6 h-6 text-white fill-white" />
-           </div>
-           <span className="text-xs font-black uppercase tracking-[0.5em] text-[#FF5D00]">최첨단 테크 레이더</span>
-        </div>
-        
-        <h1 className="text-5xl md:text-8xl font-black text-[#1A1A1E] tracking-tighter leading-none mb-8 italic">
-          WOW3D<br />
-          PRINTING<br />
-          <span className="text-[#FF5D00]">TIMES</span>
-        </h1>
-        
-        <p className="text-lg md:text-xl text-gray-500 font-medium max-w-xl leading-relaxed mb-12">
-          최첨단 3D 프린팅 기술과 차세대 제조 인텔리전스를 연결하는 <br />
-          국내 유일의 프리미엄 3D 기술 미디어 플랫폼입니다.
-        </p>
-
-        <div className="flex items-center gap-6">
-           <Link href="#feed" className="px-10 py-5 bg-[#1A1A1E] text-white rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] hover:bg-[#FF5D00] hover:shadow-2xl hover:shadow-[#FF5D00]/30 transition-all duration-500">
-              최신 기사 탐색하기
-           </Link>
-           <div className="flex items-center gap-3 text-[10px] font-black uppercase tracking-widest text-[#ADB5BD]">
-              <Radio className="w-4 h-4 text-[#FF5D00] animate-pulse" />
-              실시간 업데이트 활성화
-           </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// Magazine Grid Card (White Theme)
-function MagazineCard({ item }: { item: ArticleWithCategory }) {
-  const { article, category } = item;
-  const hasImage = article.thumbnailKey || extractValidThumbnail(article.content);
-
-  return (
-    <Link href={`/articles/${article.slug}`} className="group flex flex-col h-full bg-white border border-gray-100 rounded-3xl overflow-hidden hover:border-[#FF5D00]/30 hover:shadow-[0_10px_30px_rgba(0,0,0,0.05)] transition-all duration-300">
-      {hasImage && (
-        <ArticleImage src={article.thumbnailKey} fallbackContent={article.content} alt={article.title} className="aspect-[16/10] w-full" />
-      )}
-      <div className={`p-7 flex-1 flex flex-col ${!hasImage ? 'pt-10' : ''}`}>
-        {category && (
-          <div className="text-[9px] font-black text-[#FF5D00] uppercase tracking-[0.25em] mb-4">
-            {category.name}
-          </div>
-        )}
-        <h3 className="text-base font-black text-[#1A1A1E] leading-snug group-hover:text-[#FF5D00] transition-colors mb-4 line-clamp-2">
-          {article.title}
-        </h3>
-        <p className="text-[11px] text-gray-400 leading-relaxed line-clamp-2 mb-6 font-medium">
-          {getExcerpt(article.content, 80)}
-        </p>
-        <div className="mt-auto pt-5 border-t border-gray-50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[9px] font-black text-gray-300 uppercase tracking-widest"><Clock className="w-3 h-3" />{timeAgo(article.publishedAt)}</span>
-          <div className="w-9 h-9 rounded-full bg-gray-50 flex items-center justify-center group-hover:bg-[#FF5D00] transition-colors shadow-sm">
-            <ArrowRight className="w-4 h-4 text-gray-300 group-hover:text-white transition-colors" />
-          </div>
-        </div>
-      </div>
+function CategoryLabel({ category }: { category: Category | null }) {
+  if (!category?.name) return null;
+  return category.slug ? (
+    <Link href={`/category/${category.slug}`} className="w3-category w-fit hover:underline">
+      {category.name}
     </Link>
+  ) : (
+    <span className="w3-category">{category.name}</span>
   );
 }
 
-// Trending Pulse Bar (White Theme)
-function TrendingBar({ items }: { items: ArticleWithCategory[] }) {
+function excerptOf(article: Article, maxLen: number) {
+  return article.excerpt?.trim() || getExcerpt(article.content, maxLen);
+}
+
+/** 머리기사: 이미지가 아래층부터 출력되듯 나타난다 */
+function LeadArticle({ item }: { item: ArticleWithCategory }) {
+  const { article, category } = item;
+  const href = `/articles/${article.slug}`;
+  const imageUrl = getThumbnailUrl(article);
+
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-        <h2 className="text-xs font-black uppercase tracking-[0.4em] text-gray-400 flex items-center gap-3 italic">
-           <TrendingUp className="w-4 h-4 text-[#FF5D00]" />
-           주목받는 테크 트렌드
-        </h2>
-        <div className="flex gap-1">
-          <div className="w-1.5 h-1.5 rounded-full bg-[#FF5D00]" />
-          <div className="w-1.5 h-1.5 rounded-full bg-gray-100" />
-        </div>
-      </div>
-      
-      <div className="flex flex-col gap-6">
-        {items.map((item, i) => (
-          <Link key={item.article.id} href={`/articles/${item.article.slug}`} className="flex gap-5 group items-start">
-            <span className="text-3xl font-black italic select-none" style={{ color: i < 3 ? 'rgba(255,93,0,0.15)' : 'rgba(0,0,0,0.03)' }}>
-              {(i + 1).toString().padStart(2, '0')}
-            </span>
-            <div className="flex-1">
-              <h4 className="text-[13px] font-bold text-gray-700 leading-snug group-hover:text-[#FF5D00] transition-colors line-clamp-2">
-                {item.article.title}
-              </h4>
-              <div className="mt-2 flex items-center gap-3 text-[9px] font-black uppercase tracking-widest text-gray-300">
-                <span>{item.category?.name || 'TECHNOLOGY'}</span>
-                <span className="opacity-30">•</span>
-                <span>{timeAgo(item.article.publishedAt)}</span>
-              </div>
-            </div>
+    <article className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-10 lg:items-center">
+      {imageUrl && (
+        <Link href={href} tabIndex={-1} aria-hidden="true" className="w3-plate w3-print block aspect-[16/10] lg:col-span-7">
+          <Image
+            src={imageUrl}
+            alt=""
+            width={1280}
+            height={800}
+            sizes="(max-width: 1024px) 100vw, 58vw"
+            priority
+            unoptimized
+          />
+        </Link>
+      )}
+      <div className={`flex flex-col gap-4 ${imageUrl ? 'lg:col-span-5' : 'lg:col-span-9'}`}>
+        <CategoryLabel category={category} />
+        <h2 className="text-[1.75rem] md:text-4xl xl:text-[2.625rem] font-bold leading-[1.25] tracking-tight [word-break:keep-all]">
+          <Link href={href} className="w3-link-title">
+            {article.title}
           </Link>
-        ))}
+        </h2>
+        <p className="text-base md:text-[17px] leading-relaxed text-foreground/80 line-clamp-4">
+          {excerptOf(article, 200)}
+        </p>
+        <ArticleDate value={article.publishedAt} />
       </div>
-    </div>
+    </article>
+  );
+}
+
+function HeadlineItem({ item }: { item: ArticleWithCategory }) {
+  const { article, category } = item;
+  return (
+    <li className="flex flex-col gap-2 border-t-[3px] border-foreground pt-4">
+      <CategoryLabel category={category} />
+      <h3 className="text-lg font-bold leading-snug tracking-tight [word-break:keep-all]">
+        <Link href={`/articles/${article.slug}`} className="w3-link-title">
+          {article.title}
+        </Link>
+      </h3>
+      <p className="text-[15px] leading-relaxed text-foreground/75 line-clamp-2">{excerptOf(article, 90)}</p>
+      <ArticleDate value={article.publishedAt} />
+    </li>
+  );
+}
+
+function ArticleRow({ item }: { item: ArticleWithCategory }) {
+  const { article, category } = item;
+  const href = `/articles/${article.slug}`;
+  const imageUrl = getThumbnailUrl(article);
+
+  return (
+    <li className="flex gap-4 border-b border-[var(--w3-line)] py-6 md:gap-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <CategoryLabel category={category} />
+        <h3 className="text-lg md:text-xl font-bold leading-snug tracking-tight [word-break:keep-all]">
+          <Link href={href} className="w3-link-title">
+            {article.title}
+          </Link>
+        </h3>
+        <p className="hidden sm:block text-[15px] leading-relaxed text-foreground/75 line-clamp-2">
+          {excerptOf(article, 130)}
+        </p>
+        <ArticleDate value={article.publishedAt} className="mt-auto" />
+      </div>
+      {imageUrl && (
+        <Link href={href} tabIndex={-1} aria-hidden="true" className="w3-plate block h-[5.25rem] w-28 shrink-0 md:h-36 md:w-56">
+          <Image src={imageUrl} alt="" width={448} height={288} sizes="(max-width: 768px) 112px, 224px" loading="lazy" unoptimized />
+        </Link>
+      )}
+    </li>
+  );
+}
+
+function PopularList({ items }: { items: Array<{ article: Article }> }) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-labelledby="wow3d-popular-heading">
+      <h2 id="wow3d-popular-heading" className="w3-heading">많이 본 기사</h2>
+      <ol className="flex flex-col divide-y divide-[var(--w3-line)]">
+        {items.map((item, index) => (
+          <li key={item.article.id}>
+            <Link href={`/articles/${item.article.slug}`} className="flex items-baseline gap-4 py-4">
+              <span aria-hidden="true" className="w3-display w-6 shrink-0 text-2xl leading-none text-primary">
+                {index + 1}
+              </span>
+              <span className="w3-link-title font-semibold leading-snug [word-break:keep-all]">
+                {item.article.title}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
 export default function Wow3dHomePage({
   latestData,
+  popular,
   totalPages,
   currentPage,
   dbError,
 }: Wow3dHomePageProps) {
-  // 최신 순서대로 기사 배치 조정
-  const trending = latestData.slice(0, 5); // 트렌딩은 상위 5개 유지
-  const feedTop = latestData.slice(0, 4);  // 피드 상단 4개
-  const feedRest = latestData.slice(4);    // 나머지 아카이브
+  const siteInfo = getSiteInfo('wow3d');
+  const isFirstPage = currentPage === 1;
+  const lead = isFirstPage ? latestData[0] : undefined;
+  const headlines = isFirstPage ? latestData.slice(1, 4) : [];
+  const rest = isFirstPage ? latestData.slice(4) : latestData;
 
   return (
-    <div className="min-h-screen pb-24 bg-white" style={{ color: '#1A1A1E' }}>
-      <main className="container mx-auto px-4 md:px-6">
-        
-        {/* Intelligence Status Header (White Theme) */}
-        <div className="py-12 flex flex-col md:flex-row md:items-center justify-between border-b border-gray-100 mb-12">
-            <div className="flex items-center gap-10">
-               <div className="flex items-center gap-3 text-[10px] font-black uppercase tracking-[0.3em]">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#FF5D00] shadow-[0_0_10px_rgba(255,93,0,0.5)] animate-pulse" />
-                  실시간 데이터 연동
-               </div>
-               <div className="hidden lg:flex items-center gap-3 text-[10px] font-black uppercase tracking-[0.3em] text-gray-300 border-l border-gray-100 pl-10">
-                  <Award className="w-3.5 h-3.5" />
-                  공식 인증 미디어
-               </div>
-            </div>
-            <div className="mt-4 md:mt-0 flex items-center gap-4 text-[10px] font-black uppercase tracking-[0.3em] text-gray-300">
-               <Layers className="w-3.5 h-3.5" />
-               Layer_Sync: <span className="text-[#1A1A1E]">0x{currentPage.toString(16).toUpperCase()}</span>
-            </div>
+    <div className="container mx-auto min-h-screen px-4 py-8 md:px-6 md:py-12">
+      <h1 className="sr-only">와우3D프린팅타임즈 — 3D 프린팅 · 적층 제조 전문 뉴스</h1>
+
+      {dbError && (
+        <div role="alert" className="mb-8 rounded-lg border border-destructive/30 bg-destructive/5 p-5 text-destructive">
+          <p className="text-sm font-bold">기사를 불러오지 못했습니다.</p>
+          <p className="text-sm">잠시 후 새로고침해 주세요.</p>
         </div>
+      )}
 
-        {currentPage === 1 && (
-          <DigitalBrandingHero />
-        )}
-
-        {/* Phase 2: Feed & Sidebar */}
-        <section id="feed" className="mb-32 grid grid-cols-1 lg:grid-cols-12 gap-20 items-start">
-           <div className="lg:col-span-8 flex flex-col gap-12">
-              <div className="flex items-center gap-4">
-                 <span className="w-16 h-0.5 bg-[#FF5D00]" />
-                 <h2 className="text-2xl font-black uppercase italic tracking-tighter">최신 기술 동향 피드</h2>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                 {feedTop.map((item) => (
-                   <MagazineCard key={item.article.id} item={item} />
-                 ))}
-              </div>
-           </div>
-           
-           <aside className="lg:col-span-4 lg:sticky lg:top-32 h-fit bg-gray-50/50 border border-gray-100 p-10 rounded-[2.5rem]">
-              <TrendingBar items={trending} />
-              
-              {/* Premium Action Card */}
-              <div className="mt-14 p-8 rounded-3xl bg-[#FF5D00] shadow-[0_20px_40px_rgba(255,93,0,0.3)] relative overflow-hidden group hover:-translate-y-1 transition-all duration-300">
-                 <div className="absolute top-0 right-0 w-32 h-32 bg-white/20 rounded-full -mr-16 -mt-16 blur-2xl" />
-                 <Zap className="relative w-8 h-8 text-white mb-4 fill-white" />
-                 <h3 className="relative text-xl font-black text-white italic tracking-tighter mb-4">WOW3D <br />비즈니스 파트너십</h3>
-                 <p className="relative text-[10px] font-bold uppercase tracking-widest text-white/70 mb-8 leading-relaxed">3D 테크 기업을 위한 최상의 광고 솔루션</p>
-                 <Link href="mailto:wow3d16@naver.com" className="relative block w-full py-4 bg-white text-[#FF5D00] text-[10px] font-black uppercase tracking-[0.2em] text-center rounded-xl hover:bg-white/90 transition-colors shadow-lg">
-                    제휴 및 광고 문의하기
-                 </Link>
-              </div>
-           </aside>
-        </section>
-
-        {/* Phase 3: Archive Grid */}
-        <section className="mb-32">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-16 gap-6">
-            <div className="flex flex-col gap-3">
-              <p className="text-[10px] font-black uppercase tracking-[0.4em] text-[#FF5D00] tracking-widest">기사 아카이브</p>
-              <h2 className="text-4xl font-black text-[#1A1A1E] tracking-tighter italic lg:text-5xl">심층 분석 리포트</h2>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-10">
-            {feedRest.map((item) => (
-              <MagazineCard key={item.article.id} item={item} />
-            ))}
-          </div>
-
-          {feedRest.length === 0 && currentPage > 1 && (
-            <div className="py-40 text-center border-2 border-dashed border-gray-100 rounded-[4rem] bg-gray-50/50">
-               <Cpu className="w-16 h-16 text-gray-200 mx-auto mb-8 animate-pulse" />
-               <p className="text-xl font-black uppercase italic tracking-widest text-gray-300">아직 등록된 기사가 없습니다</p>
-            </div>
+      {lead && (
+        <section aria-label="주요 기사" className="mb-14 md:mb-20">
+          <LeadArticle item={lead} />
+          {headlines.length > 0 && (
+            <ul className="mt-10 grid grid-cols-1 gap-8 md:mt-14 md:grid-cols-3 md:gap-10">
+              {headlines.map((item) => (
+                <HeadlineItem key={item.article.id} item={item} />
+              ))}
+            </ul>
           )}
         </section>
+      )}
 
-        {/* Improved Pagination */}
-        {totalPages > 1 && (
-          <div className="mt-12 py-20 border-t border-gray-100 flex flex-col items-center gap-12">
-            <div className="flex items-center gap-2">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <Link key={page} href={`/?page=${page}`}
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-xs font-black transition-all"
-                  style={
-                    page === currentPage
-                      ? { background: '#1A1A1E', color: 'white', boxShadow: '0 10px 20px rgba(0,0,0,0.1)' }
-                      : { background: '#F8F9FA', color: '#ADB5BD', border: '1px solid #E9ECEF' }
-                  }>
-                  {page.toString().padStart(2, '0')}
-                </Link>
+      {rest.length > 0 && (
+        <div className="grid grid-cols-1 gap-14 lg:grid-cols-12 lg:gap-12">
+          <section aria-labelledby="wow3d-latest-heading" className="min-w-0 lg:col-span-8">
+            <h2 id="wow3d-latest-heading" className="w3-heading">
+              {isFirstPage ? '최신 기사' : `전체 기사 ${currentPage}페이지`}
+            </h2>
+            <ul>
+              {rest.map((item) => (
+                <ArticleRow key={item.article.id} item={item} />
               ))}
-            </div>
-          </div>
-        )}
-      </main>
+            </ul>
+          </section>
 
-      <style>{`
-        .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-        .scrollbar-hide::-webkit-scrollbar { display: none; }
-      `}</style>
+          <aside className="flex min-w-0 flex-col gap-12 lg:col-span-4 lg:sticky lg:top-28 lg:self-start">
+            <PopularList items={popular} />
+
+            <section aria-labelledby="wow3d-contact-heading" className="rounded-lg bg-[var(--w3-plate)] p-6">
+              <h2 id="wow3d-contact-heading" className="text-lg font-bold">기사제보 · 광고문의</h2>
+              <p className="mt-2 text-[15px] leading-relaxed text-foreground/80">
+                3D 프린팅 현장의 소식과 보도자료를 보내 주세요. 광고와 제휴 문의도 같은 주소로 받습니다.
+              </p>
+              <a href={buildContactMailto(siteInfo)} className="w3-button mt-5 w-full">
+                이메일 보내기
+              </a>
+              <p className="mt-3 text-center text-sm text-muted-foreground">{siteInfo.email}</p>
+            </section>
+          </aside>
+        </div>
+      )}
+
+      {latestData.length === 0 && !dbError && (
+        <div className="rounded-lg border border-dashed border-[var(--w3-line)] py-28 text-center">
+          <p className="font-semibold">
+            {isFirstPage ? '아직 등록된 기사가 없습니다.' : '이 페이지에는 기사가 없습니다.'}
+          </p>
+          {!isFirstPage && (
+            <Link href="/" className="mt-3 inline-block text-sm font-bold text-[var(--w3-ink-orange)] hover:underline">
+              첫 페이지로 가기
+            </Link>
+          )}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="mt-14 flex flex-col items-center gap-4">
+          <Pagination currentPage={currentPage} totalPages={totalPages} />
+          <p className="text-sm text-muted-foreground">
+            {currentPage} / {totalPages} 페이지
+          </p>
+        </div>
+      )}
+
+      {isFirstPage && (
+        <section aria-labelledby="wow3d-about-heading" className="mt-20 grid grid-cols-1 overflow-hidden rounded-lg bg-foreground text-background md:grid-cols-12">
+          <div className="relative min-h-52 md:col-span-5">
+            <Image
+              src="/images/wow3d-branding-hero.png"
+              alt="레진 3D 프린터가 격자 구조물을 출력하는 모습"
+              fill
+              sizes="(max-width: 768px) 100vw, 40vw"
+              loading="lazy"
+              className="object-cover"
+              unoptimized
+            />
+          </div>
+          <div className="flex flex-col justify-center gap-4 p-8 md:col-span-7 md:p-12">
+            <h2 id="wow3d-about-heading" className="w3-display text-2xl md:text-3xl leading-tight">
+              한 층씩 쌓아 올리는 제조 현장의 기록
+            </h2>
+            <p className="max-w-xl text-[15px] md:text-base leading-relaxed text-background/80">
+              {siteInfo.desc}
+            </p>
+            <Link href="/about" className="w-fit border-b-2 border-primary pb-0.5 text-[15px] font-bold hover:text-primary transition-colors">
+              매체 소개 보기
+            </Link>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
