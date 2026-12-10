@@ -5,6 +5,7 @@ import { headers } from 'next/headers';
 import NewsCard from '@/components/NewsCard';
 import Pagination from '@/components/Pagination';
 import Wow3dHomePage from '@/components/Wow3dHomePage';
+import { buildContactMailto, getSiteInfo } from '@/lib/site-info';
 import { buildArticleUrl, buildItemListJsonLd, getSiteContext, serializeJsonLd } from '@/lib/seo';
 
 export const runtime = 'edge';
@@ -229,7 +230,7 @@ export default async function Home({
             3D 프린팅 · 첨단 제조 분야 독자에게 귀사의 제품과 소식을 알리세요. 보도자료와 기사 제보도 받습니다.
           </p>
         </div>
-        <a href="mailto:wow3d16@naver.com" className="shrink-0 w-fit bg-primary text-primary-foreground px-6 py-3 rounded-xl text-sm font-bold hover:opacity-90 transition-opacity">
+        <a href={buildContactMailto(getSiteInfo('times'))} className="shrink-0 w-fit bg-primary text-primary-foreground px-6 py-3 rounded-xl text-sm font-bold hover:opacity-90 transition-opacity">
           이메일로 문의하기
         </a>
       </section>

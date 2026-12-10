@@ -4,7 +4,7 @@ import LogoutButton from './LogoutButton';
 import { headers } from 'next/headers';
 import { getSiteContext } from '@/lib/seo';
 import { getNavCategories } from '@/lib/nav';
-import { getSiteInfo } from '@/lib/site-info';
+import { buildContactMailto, getSiteInfo } from '@/lib/site-info';
 
 export default async function Footer() {
   const headersList = await headers();
@@ -52,7 +52,7 @@ export default async function Footer() {
               <li><Link href="/policy/editorial" className={linkClass}>편집원칙 · 정정보도</Link></li>
               <li><Link href="/policy/privacy" className={linkClass}>개인정보처리방침</Link></li>
               <li><Link href="/policy/terms" className={linkClass}>이용약관</Link></li>
-              <li><a href={`mailto:${siteInfo.email}`} className={linkClass}>기사제보 · 광고문의</a></li>
+              <li><a href={buildContactMailto(siteInfo)} className={linkClass}>기사제보 · 광고문의</a></li>
               <li><a href="/rss.xml" className={linkClass}>RSS</a></li>
             </ul>
           </nav>

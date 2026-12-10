@@ -32,6 +32,11 @@ const SITE_INFO = {
 
 export type SiteInfo = (typeof SITE_INFO)[SiteId];
 
+/** 기사제보·광고문의 메일 링크 (기본 메일 앱에서 제목이 채워진 새 메일로 열린다) */
+export function buildContactMailto(info: Pick<SiteInfo, 'name' | 'email'>) {
+  return `mailto:${info.email}?subject=${encodeURIComponent(`[${info.name}] 기사제보 · 광고문의`)}`;
+}
+
 export function getSiteInfo(siteId: SiteId): SiteInfo {
   return SITE_INFO[siteId];
 }
