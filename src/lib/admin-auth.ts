@@ -1,5 +1,6 @@
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getSessionUser } from '@/lib/auth_edge';
+import { timingSafeEqual } from '@/lib/session';
 
 /** Cloudflare Pages 런타임과 로컬 Node 모두에서 env 읽기 */
 export function getBindingsEnv(): Record<string, string | undefined> {
@@ -20,23 +21,13 @@ export function findEnvKey(env: Record<string, unknown>, target: string): string
   return undefined;
 }
 
-/** ADMIN_PASSWORD가 설정된 경우 클라이언트에서 보낸 비밀번호와 일치해야 함 */
-export function assertAdminAuthorized(passwordFromClient: string | undefined | null): { ok: true } | { ok: false; message: string } {
-  const env = getBindingsEnv();
-  const required = env.ADMIN_PASSWORD;
-  if (required && passwordFromClient !== required) {
-    return { ok: false, message: '관리자 인증이 필요합니다. 대시보드의 관리자 비밀번호를 입력한 뒤 다시 시도하세요.' };
-  }
-  return { ok: true };
-}
-
 /**
  * 세션(admin/editor) 또는 ADMIN_PASSWORD 중 하나로 통과.
- * 미디어 업로드·기사 API 권한 정렬용.
+ * ADMIN_PASSWORD가 없으면 로그인 세션만 허용한다 (무인증 개방 없음).
  */
 export async function assertAdminOrPassword(
   passwordFromClient?: string | null,
-): Promise<{ ok: true; via: 'session' | 'password' | 'open' } | { ok: false; message: string }> {
+): Promise<{ ok: true; via: 'session' | 'password' } | { ok: false; message: string }> {
   try {
     const user = await getSessionUser();
     if (user && (user.role === 'admin' || user.role === 'editor')) {
@@ -48,10 +39,7 @@ export async function assertAdminOrPassword(
 
   const env = getBindingsEnv();
   const required = env.ADMIN_PASSWORD;
-  if (!required) {
-    return { ok: true, via: 'open' };
-  }
-  if (passwordFromClient === required) {
+  if (required && typeof passwordFromClient === 'string' && timingSafeEqual(passwordFromClient, required)) {
     return { ok: true, via: 'password' };
   }
   return {

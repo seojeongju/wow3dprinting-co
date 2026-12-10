@@ -48,6 +48,13 @@ const ArticleChecklistPanel = dynamic(() => import('@/components/ArticleChecklis
   loading: () => <div className="h-[160px] w-full bg-muted animate-pulse rounded-2xl" />,
 });
 
+const RelatedArticlesPanel = dynamic(() => import('@/components/RelatedArticlesPanel'), {
+  ssr: false,
+  loading: () => <div className="h-[160px] w-full bg-muted animate-pulse rounded-2xl" />,
+});
+
+const ADMIN_DRAFT_KEY = 'wow3d-admin-local-draft-v1';
+
 function toDatetimeLocalValue(value?: string | Date | null) {
   if (!value) return '';
   const d = value instanceof Date ? value : new Date(value);
@@ -75,8 +82,14 @@ export default function AdminPage() {
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [clearThumbnail, setClearThumbnail] = useState(false);
   const [selectionText, setSelectionText] = useState('');
-  const [rightTab, setRightTab] = useState<'ai' | 'preview' | 'versions' | 'check'>('ai');
+  const [rightTab, setRightTab] = useState<'ai' | 'preview' | 'versions' | 'check' | 'links'>('ai');
   const [listLoading, setListLoading] = useState(false);
+  const [autosaveLabel, setAutosaveLabel] = useState('');
+  const [localDraftBanner, setLocalDraftBanner] = useState<{
+    savedAt: number;
+    editingId: number | null;
+    payload: Record<string, string>;
+  } | null>(null);
   
   // 서버 페이지네이션
   const [currentPage, setCurrentPage] = useState(1);
@@ -259,6 +272,106 @@ export default function AdminPage() {
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [thumbnailPreview, setThumbnailPreview] = useState<string | null>(null);
 
+  // 로컬 자동저장 복원 배너
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        savedAt?: number;
+        editingId?: number | null;
+        form?: Record<string, string>;
+      };
+      if (!parsed.form || !parsed.savedAt) return;
+      if (Date.now() - parsed.savedAt > 1000 * 60 * 60 * 48) return; // 48h
+      if (!(parsed.form.title || parsed.form.content)) return;
+      setLocalDraftBanner({
+        savedAt: parsed.savedAt,
+        editingId: parsed.editingId ?? null,
+        payload: parsed.form,
+      });
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // 로컬 자동저장 (8초)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      try {
+        const { password: _pw, ...rest } = formData;
+        if (!rest.title && !rest.content) return;
+        localStorage.setItem(
+          ADMIN_DRAFT_KEY,
+          JSON.stringify({
+            savedAt: Date.now(),
+            editingId,
+            form: rest,
+          }),
+        );
+        setAutosaveLabel(`로컬 저장 ${new Date().toLocaleTimeString('ko-KR')}`);
+      } catch {
+        /* ignore */
+      }
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [formData, editingId]);
+
+  // 서버 자동저장 — 기존 draft만, 버전 스냅샷 생략
+  useEffect(() => {
+    if (!editingId || formData.status !== 'draft') return;
+    if (!formData.title.trim() || !formData.content.trim()) return;
+
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const data = new FormData();
+          data.append('id', String(editingId));
+          data.append('title', formData.title);
+          data.append('slug', formData.slug || toSeoSlug(formData.title) || `draft-${editingId}`);
+          data.append('content', ensureHtmlContent(formData.content));
+          data.append('status', 'draft');
+          data.append('password', formData.password);
+          data.append('excerpt', formData.excerpt || autoExcerptFromContent(formData.content));
+          data.append('seoKeywords', formData.seoKeywords);
+          if (formData.categoryId) data.append('categoryId', formData.categoryId);
+          data.append(
+            'targetSites',
+            publishToTimes && publishToWow3d
+              ? 'both'
+              : publishToTimes
+                ? 'times'
+                : publishToWow3d
+                  ? 'wow3d'
+                  : 'both',
+          );
+          data.append('autosave', '1');
+          data.append('skipVersion', '1');
+          const res = await fetch('/api/admin/articles', { method: 'PUT', body: data });
+          if (res.ok) {
+            setAutosaveLabel(`서버 초안 저장 ${new Date().toLocaleTimeString('ko-KR')}`);
+          }
+        } catch {
+          /* ignore */
+        }
+      })();
+    }, 45000);
+
+    return () => clearTimeout(timer);
+  }, [
+    editingId,
+    formData.title,
+    formData.slug,
+    formData.content,
+    formData.status,
+    formData.password,
+    formData.excerpt,
+    formData.seoKeywords,
+    formData.categoryId,
+    publishToTimes,
+    publishToWow3d,
+  ]);
+
   const handleClearThumbnail = () => {
     setThumbnailFile(null);
     setThumbnailPreview(null);
@@ -402,9 +515,13 @@ export default function AdminPage() {
 
       if (res.ok && result.success) {
         setSuccess(editingId ? '기사가 성공적으로 수정되었습니다!' : '기사가 성공적으로 등록되었습니다!');
-        fetchArticles(); // 목록 즉시 갱신
-        
-        // 폼 초기화 (수정 완료 후 초기화 로직 실행)
+        try {
+          localStorage.removeItem(ADMIN_DRAFT_KEY);
+        } catch {
+          /* ignore */
+        }
+        setLocalDraftBanner(null);
+        fetchArticles();
         handleCancelEdit();
       } else {
         setError(result.message || '작업에 실패했습니다.');
@@ -431,6 +548,7 @@ export default function AdminPage() {
           </h1>
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground mt-1">
             목록 · 에디터 · AI / 미리보기
+            {autosaveLabel ? ` · ${autosaveLabel}` : ''}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -452,6 +570,53 @@ export default function AdminPage() {
           </button>
         </div>
       </div>
+
+      {localDraftBanner && (
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-xs font-bold text-amber-900">
+            로컬 자동저장본이 있습니다 ({new Date(localDraftBanner.savedAt).toLocaleString('ko-KR')}).
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[10px] font-black"
+              onClick={() => {
+                const p = localDraftBanner.payload;
+                setFormData((prev) => ({
+                  ...prev,
+                  title: p.title || '',
+                  slug: p.slug || '',
+                  content: p.content || '',
+                  status: p.status || 'draft',
+                  thumbnailKey: p.thumbnailKey || '',
+                  categoryId: p.categoryId || '',
+                  excerpt: p.excerpt || '',
+                  seoKeywords: p.seoKeywords || '',
+                  scheduledAt: p.scheduledAt || '',
+                }));
+                if (localDraftBanner.editingId) setEditingId(localDraftBanner.editingId);
+                setLocalDraftBanner(null);
+              }}
+            >
+              복원
+            </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-xl border text-[10px] font-black"
+              onClick={() => {
+                try {
+                  localStorage.removeItem(ADMIN_DRAFT_KEY);
+                } catch {
+                  /* ignore */
+                }
+                setLocalDraftBanner(null);
+              }}
+            >
+              무시
+            </button>
+          </div>
+        </div>
+      )}
       
       {error && (
         <div className="bg-destructive/10 text-destructive p-4 rounded-md mb-4 font-bold text-sm">
@@ -928,6 +1093,7 @@ export default function AdminPage() {
               [
                 ['ai', 'AI'],
                 ['check', '체크'],
+                ['links', '링크'],
                 ['preview', '미리보기'],
                 ['versions', '버전'],
               ] as const
@@ -936,7 +1102,7 @@ export default function AdminPage() {
                 key={key}
                 type="button"
                 onClick={() => setRightTab(key)}
-                className={`flex-1 min-w-[4.5rem] py-2 rounded-lg text-[10px] font-black ${
+                className={`flex-1 min-w-[3.8rem] py-2 rounded-lg text-[10px] font-black ${
                   rightTab === key ? 'bg-background shadow' : 'text-muted-foreground'
                 }`}
               >
@@ -978,6 +1144,19 @@ export default function AdminPage() {
                 excerpt={formData.excerpt}
                 keywords={formData.seoKeywords}
                 content={formData.content}
+              />
+            </Suspense>
+          ) : rightTab === 'links' ? (
+            <Suspense fallback={<div className="h-[160px] bg-muted animate-pulse rounded-2xl" />}>
+              <RelatedArticlesPanel
+                adminPassword={formData.password}
+                excludeId={editingId}
+                onInsert={(html) => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    content: prev.content ? `${prev.content.trimEnd()}\n${html}` : html,
+                  }));
+                }}
               />
             </Suspense>
           ) : rightTab === 'preview' ? (

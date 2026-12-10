@@ -160,6 +160,21 @@ export function buildArticleChecklist(input: {
     });
   }
 
+  // HowTo
+  const hasHowTo =
+    /방법|하는\s*법|절차|가이드/i.test(content) &&
+    (/<ol[\s\S]*?<li/i.test(content) || /\n\s*1\.\s+/.test(content));
+  if (hasHowTo) {
+    items.push({ id: 'howto', label: 'HowTo 블록', severity: 'ok', detail: '단계형 가이드 감지' });
+  } else {
+    items.push({
+      id: 'howto',
+      label: 'HowTo 블록',
+      severity: 'ok',
+      detail: '선택 사항 — 에디터 HowTo 버튼으로 삽입 가능',
+    });
+  }
+
   // 숫자 과다 (환각 힌트)
   const numberHits = (plain.match(/\d[\d,.]*\s*(%|억|만|개|대|원|달러|mm|cm)?/g) || []).length;
   if (numberHits > 12) {

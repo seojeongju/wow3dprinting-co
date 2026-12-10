@@ -206,10 +206,12 @@ export async function PUT(req: Request) {
     const excerptRaw = (formData.get('excerpt') as string) || '';
     const seoKeywordsRaw = (formData.get('seoKeywords') as string) || '';
     const scheduledAt = parseScheduledAt(formData.get('scheduledAt'), status);
+    const skipVersion = formData.get('skipVersion') === '1';
+    const autosave = formData.get('autosave') === '1';
 
     if (!id) return NextResponse.json({ success: false, message: 'ID가 필요합니다.' }, { status: 400 });
 
-    if (status === 'scheduled' && !scheduledAt) {
+    if (status === 'scheduled' && !scheduledAt && !autosave) {
       return NextResponse.json(
         { success: false, message: '예약 발행을 선택하면 예약 시각이 필요합니다.' },
         { status: 400 },
@@ -231,7 +233,9 @@ export async function PUT(req: Request) {
       return NextResponse.json({ success: false, message: '기사를 찾을 수 없습니다.' }, { status: 404 });
     }
 
-    await saveArticleVersion(db, oldArticle, '수정 전 자동 스냅샷');
+    if (!skipVersion && !autosave) {
+      await saveArticleVersion(db, oldArticle, '수정 전 자동 스냅샷');
+    }
 
     const content = ensureHtmlContent(contentRaw || '');
     const excerpt = excerptRaw.trim() || autoExcerptFromContent(content) || null;

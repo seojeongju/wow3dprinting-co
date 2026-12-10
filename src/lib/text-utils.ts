@@ -5,7 +5,8 @@ export function stripHtmlAndMarkdown(content: string): string {
   if (!content) return '';
 
   return content
-    // 1. HTML 태그 제거
+    // 1. HTML 태그 제거 (문단·줄바꿈 경계는 공백으로 남겨 문장이 붙지 않게)
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|tr|figcaption)>|<br\s*\/?>/gi, ' ')
     .replace(/<[^>]*>/g, '')
     // 2. 마크다운 이미지 제거: ![alt](url)
     .replace(/!\[.*?\]\(.*?\)/g, '')
@@ -36,5 +37,5 @@ export function stripHtmlAndMarkdown(content: string): string {
  */
 export function getExcerpt(content: string, maxLen: number = 120): string {
   const plainText = stripHtmlAndMarkdown(content);
-  return plainText.length > maxLen ? plainText.slice(0, maxLen) + '...' : plainText;
+  return plainText.length > maxLen ? plainText.slice(0, maxLen).trimEnd() + '…' : plainText;
 }

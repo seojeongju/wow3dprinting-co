@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { assertAdminAuthorized, getBindingsEnv } from '@/lib/admin-auth';
+import { assertAdminOrPassword, getBindingsEnv } from '@/lib/admin-auth';
 import { runAssistWithFallback, type AssistAction } from '@/lib/ai-providers';
 
 export const runtime = 'edge';
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
       password?: string;
     };
 
-    const auth = assertAdminAuthorized(body.password);
+    const auth = await assertAdminOrPassword(body.password);
     if (!auth.ok) {
       return NextResponse.json({ success: false, message: auth.message }, { status: 401 });
     }

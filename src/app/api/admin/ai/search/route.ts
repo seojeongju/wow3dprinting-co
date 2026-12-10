@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { assertAdminAuthorized, findEnvKey, getBindingsEnv } from '@/lib/admin-auth';
+import { assertAdminOrPassword, findEnvKey, getBindingsEnv } from '@/lib/admin-auth';
 
 export const runtime = 'edge';
 
@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as { keyword?: string; password?: string };
     const keyword = body.keyword?.trim();
-    const auth = assertAdminAuthorized(body.password);
+    const auth = await assertAdminOrPassword(body.password);
     if (!auth.ok) {
       return NextResponse.json({ success: false, message: auth.message }, { status: 401 });
     }

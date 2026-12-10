@@ -39,6 +39,9 @@ import {
   Expand,
   Minimize2,
   Loader2,
+  CircleHelp,
+  Link2,
+  Search,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -62,6 +65,10 @@ export default function TiptapEditor({
   const [isHtmlMode, setIsHtmlMode] = useState(false);
   const [htmlContent, setHtmlContent] = useState(content);
   const [inlineBusy, setInlineBusy] = useState<InlineAssistAction | null>(null);
+  const [relatedOpen, setRelatedOpen] = useState(false);
+  const [relatedQ, setRelatedQ] = useState('');
+  const [relatedHits, setRelatedHits] = useState<Array<{ id: number; title: string; slug: string }>>([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const onSelectionRef = useRef(onSelectionTextChange);
@@ -219,6 +226,65 @@ export default function TiptapEditor({
     editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
   }, [editor]);
 
+  const insertFaqBlock = useCallback(() => {
+    if (!editor) return;
+    const q = prompt('FAQ 질문 (끝에 ? 권장)', '이 기술이 시장에 미치는 영향은?');
+    if (q === null) return;
+    const question = q.trim().endsWith('?') ? q.trim() : `${q.trim()}?`;
+    const a =
+      prompt('FAQ 답변 (2문장 이상)', '핵심 사실과 맥락을 짧게 적어 주세요.') ||
+      '답변을 작성해 주세요.';
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<h2>${question}</h2><p>${a}</p><h2>${question.replace(/\?$/, '')}에 대한 추가 설명은?</h2><p>관련 배경과 한계를 한두 문장으로 보완합니다. FAQ JSON-LD는 질문형 H2 2개 이상일 때 활성화됩니다.</p>`,
+      )
+      .run();
+  }, [editor]);
+
+  const insertHowToBlock = useCallback(() => {
+    if (!editor) return;
+    const title =
+      prompt('HowTo 제목 (예: 금속 3D프린팅 후처리 방법)', '이 공정을 적용하는 방법') ||
+      '가이드 방법';
+    const heading = /방법|하는\s*법|절차|가이드/i.test(title) ? title : `${title} 방법`;
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<h2>${heading}</h2><ol><li><strong>준비</strong> — 필요한 재료·장비·안전 수칙을 확인합니다.</li><li><strong>실행</strong> — 핵심 단계를 순서대로 진행합니다.</li><li><strong>점검</strong> — 결과물을 확인하고 품질 기준에 맞는지 검토합니다.</li></ol>`,
+      )
+      .run();
+  }, [editor]);
+
+  const searchRelated = useCallback(async () => {
+    setRelatedLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (adminPassword) params.set('password', adminPassword);
+      params.set('status', 'published');
+      params.set('limit', '10');
+      if (relatedQ.trim()) params.set('q', relatedQ.trim());
+      const res = await fetch(`/api/admin/articles?${params.toString()}`);
+      const data = (await res.json()) as {
+        success?: boolean;
+        articles?: Array<{ id: number; title: string; slug: string }>;
+      };
+      setRelatedHits(data.articles || []);
+    } catch {
+      setRelatedHits([]);
+    } finally {
+      setRelatedLoading(false);
+    }
+  }, [adminPassword, relatedQ]);
+
+  useEffect(() => {
+    if (!relatedOpen) return;
+    const t = setTimeout(() => void searchRelated(), 200);
+    return () => clearTimeout(t);
+  }, [relatedOpen, relatedQ, searchRelated]);
+
   if (!editor) return null;
 
   return (
@@ -232,6 +298,13 @@ export default function TiptapEditor({
           <ToolbarButton onClick={() => editor.chain().focus().toggleBlockquote().run()} icon={<Quote className="w-6 h-6" />} label="인용구" active={editor.isActive('blockquote')} />
           <ToolbarButton onClick={() => editor.chain().focus().setHorizontalRule().run()} icon={<Minus className="w-6 h-6" />} label="구분선" />
           <ToolbarButton onClick={setLink} icon={<LinkIcon className="w-6 h-6" />} label="링크" active={editor.isActive('link')} />
+          <ToolbarButton onClick={insertFaqBlock} icon={<CircleHelp className="w-6 h-6" />} label="FAQ" />
+          <ToolbarButton onClick={insertHowToBlock} icon={<ListOrdered className="w-6 h-6" />} label="HowTo" />
+          <ToolbarButton
+            onClick={() => setRelatedOpen(true)}
+            icon={<Link2 className="w-6 h-6" />}
+            label="관련"
+          />
           <ToolbarButton onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} icon={<TableIcon className="w-6 h-6" />} label="표" />
           <ToolbarButton onClick={() => setIsHtmlMode(!isHtmlMode)} icon={<Code className="w-6 h-6" />} label="HTML" active={isHtmlMode} />
         </div>
@@ -343,6 +416,64 @@ export default function TiptapEditor({
 
       <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
       <input type="file" ref={videoInputRef} className="hidden" accept="video/*" onChange={handleFileChange} />
+
+      {relatedOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white border shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black tracking-tight">관련 기사 링크 삽입</h3>
+              <button
+                type="button"
+                onClick={() => setRelatedOpen(false)}
+                className="text-xs font-bold text-muted-foreground hover:text-foreground"
+              >
+                닫기
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/50" />
+              <input
+                value={relatedQ}
+                onChange={(e) => setRelatedQ(e.target.value)}
+                placeholder="공개 기사 검색…"
+                className="w-full pl-10 pr-3 py-3 rounded-2xl border text-sm font-bold outline-none focus:ring-2 focus:ring-primary"
+                autoFocus
+              />
+            </div>
+            <div className="max-h-64 overflow-y-auto space-y-2">
+              {relatedLoading ? (
+                <div className="flex justify-center py-8">
+                  <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : (
+                relatedHits.map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    onClick={() => {
+                      editor
+                        .chain()
+                        .focus()
+                        .insertContent(
+                          `<p><a href="/articles/${item.slug}" rel="noopener noreferrer">${item.title}</a></p>`,
+                        )
+                        .run();
+                      setRelatedOpen(false);
+                    }}
+                    className="w-full text-left p-3 rounded-2xl border hover:border-primary hover:bg-primary/5 transition-colors"
+                  >
+                    <p className="text-xs font-bold line-clamp-2">{item.title}</p>
+                    <p className="text-[10px] text-muted-foreground mt-1">{item.slug}</p>
+                  </button>
+                ))
+              )}
+              {!relatedLoading && relatedHits.length === 0 && (
+                <p className="text-xs text-muted-foreground text-center py-6">검색 결과 없음</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

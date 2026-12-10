@@ -5,13 +5,11 @@ import { headers } from 'next/headers';
 import NewsCard from '@/components/NewsCard';
 import Pagination from '@/components/Pagination';
 import Wow3dHomePage from '@/components/Wow3dHomePage';
-import Link from 'next/link';
-import { Zap, TrendingUp, BarChart3, Globe } from 'lucide-react';
 import { getSiteContext } from '@/lib/seo';
 
 export const runtime = 'edge';
 
-const ARTICLES_PER_PAGE = 12; // 1 Hero + 3 Side + 8 Grid
+const ARTICLES_PER_PAGE = 12; // 주요 1 + 최신 3 + 목록 8
 
 export async function generateMetadata({
   searchParams,
@@ -108,7 +106,7 @@ export default async function Home({
   searchParams: Promise<{ page?: string }>
 }) {
   const params = await searchParams;
-  const currentPage = parseInt(params.page || '1', 10);
+  const currentPage = Math.max(1, parseInt(params.page || '1', 10) || 1);
 
   // host 헤더를 직접 읽어 사이트 분기 (미들웨어보다 안정적)
   const headersList = await headers();
@@ -144,168 +142,85 @@ export default async function Home({
     );
   }
 
-  // === 3D프린팅타임즈 (wow3dprinting.co.kr) 렌더링 (기존 유지) ===
+  // === 3D프린팅타임즈 (wow3dprinting.co.kr) 렌더링 ===
   const [heroArticle, ...remainingArticles] = latestData;
   const sideArticles = remainingArticles.slice(0, 3);
   const gridArticles = remainingArticles.slice(3);
 
-  const techIndex = (1.24 + (Math.random() * 0.1 - 0.05)).toFixed(2);
-  const aiAdoption = (84.2 + (Math.random() * 2.0 - 1.0)).toFixed(1);
-  const isIndexPositive = parseFloat(techIndex) >= 0;
-
   return (
-    <div className="container mx-auto px-4 py-12 md:px-6 min-h-screen">
-      {/* 시스템 스테이터스 바 */}
-      <div className="mb-12 flex items-center justify-between border-y border-primary/10 py-3 text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground/40">
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-2">
-            <Globe className="w-3 h-3" />
-            GLOBAL TECH INDEX: <span className={isIndexPositive ? 'text-primary' : 'text-destructive'}>
-              {isIndexPositive ? '+' : ''}{techIndex}%
-            </span>
-          </div>
-          <div className="hidden md:flex items-center gap-2 border-l pl-6">
-            <BarChart3 className="w-3 h-3" />
-            AI ADOPTION RATE: <span className="text-primary">{aiAdoption}%</span>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Zap className="w-3 h-3 fill-primary text-primary" />
-          SYSTEM STATUS: <span className="text-primary uppercase">Active_Link_{Math.floor(Math.random() * 900) + 100}</span>
-        </div>
-      </div>
+    <div className="container mx-auto px-4 py-10 md:px-6 md:py-12 min-h-screen">
+      <h1 className="sr-only">3D프린팅타임즈 — 3D 프린팅 · AI · 로보틱스 전문 뉴스</h1>
 
       {dbError && (
-        <div className="mb-8 p-6 bg-destructive/5 border border-destructive/20 text-destructive rounded-[2rem] flex items-center gap-4">
-          <div className="w-10 h-10 bg-destructive/10 rounded-full flex items-center justify-center shrink-0">
-            <Zap className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="font-black uppercase tracking-widest text-xs">CRITICAL CONNECTION ERROR</p>
-            <p className="text-sm opacity-70">데이터베이스 동기화 중 오류가 발생했습니다. 잠시 후 서버가 재기동됩니다.</p>
-          </div>
+        <div role="alert" className="mb-8 p-5 bg-destructive/5 border border-destructive/20 text-destructive rounded-2xl">
+          <p className="font-bold text-sm">기사를 불러오지 못했습니다.</p>
+          <p className="text-sm opacity-80">잠시 후 다시 시도해 주세요.</p>
         </div>
       )}
 
-      {/* Hero Spotlight Section */}
+      {/* 주요 기사 */}
       {heroArticle && currentPage === 1 ? (
-        <section className="mb-24 grid grid-cols-1 gap-16 lg:grid-cols-12 items-start">
+        <section className="mb-20 grid grid-cols-1 gap-12 lg:grid-cols-12 items-start">
           <div className="lg:col-span-8 min-w-0 overflow-hidden">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-8 h-px bg-primary" />
-              <h2 className="text-xs font-black uppercase tracking-[0.4em] text-primary">Spotlight Intelligence</h2>
-            </div>
+            <h2 className="mb-6 border-l-4 border-primary pl-3 text-lg font-bold text-foreground">주요 기사</h2>
             <NewsCard article={{ ...heroArticle.article, category: heroArticle.category }} priority />
           </div>
 
           <div className="lg:col-span-4 min-w-0 lg:sticky lg:top-32">
-            <div className="flex items-center justify-between mb-8 border-b border-primary/20 pb-4">
-              <h2 className="text-xs font-black uppercase tracking-[0.4em] text-foreground">Latest Briefing</h2>
-              <TrendingUp className="w-4 h-4 text-primary" />
-            </div>
-            <div className="flex flex-col gap-2">
+            <h2 className="mb-2 border-b border-foreground pb-3 text-lg font-bold text-foreground">최신 기사</h2>
+            <div className="flex flex-col">
               {sideArticles.map((item) => (
                 <NewsCard key={item.article.id} article={{ ...item.article, category: item.category }} horizontal />
               ))}
-            </div>
-
-            {/* Newsletter Shortcut Card */}
-            <div className="mt-12 p-8 bg-primary rounded-[2.5rem] text-primary-foreground shadow-2xl shadow-primary/20 relative overflow-hidden group">
-              <Zap className="absolute -right-4 -top-4 w-24 h-24 opacity-10 rotate-12 transition-transform group-hover:scale-125" />
-              <h3 className="text-xl font-black italic tracking-tighter leading-tight mb-4">
-                Stay Ahead <br />of the Tech Curve
-              </h3>
-              <p className="text-[10px] font-bold uppercase tracking-widest opacity-60 mb-6">
-                매일 아침 3D 프린팅 AI 인사이트를 보내드립니다.
-              </p>
-              <button className="w-full bg-white text-primary py-3 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white/90 transition-all">
-                JOIN THE RADAR
-              </button>
             </div>
           </div>
         </section>
       ) : null}
 
-      {/* Primary Intelligence Grid */}
-      <section className="mb-32">
-        <div className="flex items-center justify-between mb-12">
-          <div className="flex items-center gap-4">
-            <h2 className="text-4xl lg:text-5xl font-black italic tracking-tighter uppercase text-foreground">Intelligence Radar</h2>
-            <div className="h-px w-32 bg-muted hidden md:block" />
+      {/* 전체 기사 목록 */}
+      {latestData.length > 0 && (
+        <section className="mb-20">
+          <h2 className="mb-8 border-b border-foreground pb-3 text-2xl font-bold text-foreground">
+            전체 기사
+            {currentPage > 1 && <span className="ml-2 text-base font-medium text-muted-foreground">{currentPage}페이지</span>}
+          </h2>
+
+          <div className="grid grid-cols-1 gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {(currentPage === 1 ? gridArticles : latestData).map((item) => (
+              <NewsCard key={item.article.id} article={{ ...item.article, category: item.category }} />
+            ))}
           </div>
-        </div>
+        </section>
+      )}
 
-        <div className="grid grid-cols-1 gap-12 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {(currentPage === 1 ? gridArticles : latestData).map((item) => (
-            <NewsCard key={item.article.id} article={{ ...item.article, category: item.category }} />
-          ))}
-        </div>
-      </section>
-
-      {/* Pagination UI */}
       {totalPages > 1 && (
-        <div className="mt-12 py-20 border-t border-muted-foreground/10 flex flex-col items-center gap-8">
-          <div className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-40">
-            Page {currentPage} of {totalPages} Intelligence Layers
-          </div>
+        <div className="py-12 border-t flex flex-col items-center gap-5">
           <Pagination
             currentPage={currentPage}
             totalPages={totalPages}
           />
+          <p className="text-sm text-muted-foreground">
+            {currentPage} / {totalPages} 페이지
+          </p>
         </div>
       )}
 
-      {/* Partnership & Advertisement Section */}
-      <section className="mb-12 mt-12">
-        <div className="relative overflow-hidden rounded-[2rem] bg-[#0A0A0B] p-8 md:p-12 text-white border border-white/5 shadow-2xl">
-          <div className="absolute -top-12 -right-12 w-64 h-64 bg-primary/10 rounded-full blur-[80px]" />
-
-          <div className="relative z-10 flex flex-col lg:flex-row gap-10 items-center justify-between">
-            <div className="max-w-xl">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="px-2 py-0.5 bg-primary text-black text-[9px] font-black uppercase tracking-[0.2em] rounded">
-                  PARTNERSHIP
-                </div>
-                <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-white/30 italic">ADVERTISE WITH US</h2>
-              </div>
-              <h3 className="text-3xl md:text-4xl lg:text-5xl font-black tracking-tighter leading-tight mb-6 italic">
-                Connect with the Future of <span className="text-primary">3D Tech.</span>
-              </h3>
-              <p className="text-white/70 text-sm md:text-base leading-relaxed mb-8 font-medium">
-                글로벌 기술 리더들에게 귀사의 혁신을 직접 전달하세요.
-                강력한 AI 오디언스 타겟팅으로 광고 효율을 극대화합니다.
-              </p>
-              <Link href="mailto:wow3d16@naver.com" className="inline-block bg-primary text-black px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:shadow-[0_0_20px_rgba(var(--primary),0.3)] transition-all active:scale-95">
-                광고 등록 및 제휴 문의
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full lg:w-auto">
-              {[
-                { label: 'Monthly Traffic', value: '45K+' },
-                { label: 'Global Reach', value: '180+' },
-                { label: 'Conversion', value: '12.4%' },
-                { label: 'Avg Reading', value: '04:20' }
-              ].map((stat, i) => (
-                <div key={i} className="p-4 bg-white/5 rounded-2xl border border-white/5 text-center min-w-[120px]">
-                  <div className="text-[8px] font-black tracking-[0.1em] text-primary/60 mb-1 uppercase">{stat.label}</div>
-                  <div className="text-lg font-black italic tracking-tighter">{stat.value}</div>
-                </div>
-              ))}
-            </div>
-          </div>
+      {/* 광고·제휴 문의 */}
+      <section className="my-12 rounded-2xl bg-[#0A0A0B] p-8 md:p-10 text-white flex flex-col md:flex-row gap-6 md:items-center md:justify-between">
+        <div className="max-w-xl">
+          <h2 className="text-xl md:text-2xl font-bold mb-2">광고 · 제휴 문의</h2>
+          <p className="text-white/70 text-sm md:text-base leading-relaxed">
+            3D 프린팅 · 첨단 제조 분야 독자에게 귀사의 제품과 소식을 알리세요. 보도자료와 기사 제보도 받습니다.
+          </p>
         </div>
+        <a href="mailto:wow3d16@naver.com" className="shrink-0 w-fit bg-primary text-primary-foreground px-6 py-3 rounded-xl text-sm font-bold hover:opacity-90 transition-opacity">
+          이메일로 문의하기
+        </a>
       </section>
 
-      {latestData.length === 0 && (
-        <div className="py-40 text-center border-4 border-dashed rounded-[4rem] bg-muted/5 flex flex-col items-center">
-          <div className="w-20 h-20 bg-muted/20 rounded-full flex items-center justify-center mb-8">
-            <Globe className="w-10 h-10 opacity-20 animate-pulse" />
-          </div>
-          <h2 className="text-3xl font-black italic text-muted-foreground opacity-30 uppercase tracking-tighter">Initializing Intelligence Feed</h2>
-          <p className="text-sm mt-4 text-muted-foreground font-medium max-w-sm">
-            인공지능 엔진이 최신 기술 데이터를 동기화하고 있습니다. 잠시만 기다려 주십시오.
-          </p>
+      {latestData.length === 0 && !dbError && (
+        <div className="py-32 text-center border border-dashed rounded-2xl">
+          <p className="text-muted-foreground font-medium">등록된 기사가 없습니다.</p>
         </div>
       )}
     </div>

@@ -262,6 +262,78 @@ export function buildFaqJsonLdFromContent(content: string, pageUrl: string) {
   };
 }
 
+/**
+ * HowTo JSON-LD — data-howto 섹션 또는 「방법」H2 + ol/li 패턴
+ */
+export function buildHowToJsonLdFromContent(content: string, pageUrl: string, fallbackName?: string) {
+  if (!content) return null;
+
+  let name = fallbackName || "가이드";
+  const steps: string[] = [];
+
+  const section = content.match(
+    /<(?:section|div)[^>]*data-howto=["']?true["']?[^>]*>([\s\S]*?)<\/(?:section|div)>/i,
+  );
+
+  // 「방법」류 H2 + 바로 뒤 목록을 우선 탐색
+  const howtoHeading = content.match(
+    /<h2[^>]*>\s*([^<]{4,140}(?:방법|하는\s*법|절차|가이드)[^<]*)\s*<\/h2>\s*(<ol[\s\S]*?<\/ol>)/i,
+  );
+
+  const block = section?.[1] || (howtoHeading ? `${howtoHeading[0]}` : "");
+  if (!block && !section) {
+    // 제목에 방법 키워드가 있고 ol이 본문에 있으면 전체에서 단계 추출
+    if (!/방법|하는\s*법|절차|가이드|howto/i.test(fallbackName || "")) {
+      return null;
+    }
+  }
+
+  const scan = block || content;
+  const titleMatch =
+    howtoHeading?.[1] ||
+    scan.match(/<h2[^>]*>\s*([^<]{4,140})\s*<\/h2>/i)?.[1] ||
+    scan.match(/##\s*([^\n]{4,140})/)?.[1];
+  if (titleMatch) {
+    name = String(titleMatch).replace(/\s+/g, " ").trim();
+  }
+
+  for (const m of scan.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const text = m[1]
+      ?.replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text && text.length > 3) steps.push(text.slice(0, 300));
+    if (steps.length >= 12) break;
+  }
+
+  if (steps.length < 2) {
+    for (const m of scan.matchAll(/(?:^|\n)\s*\d+\.\s+([^\n]{4,200})/g)) {
+      const text = m[1]?.trim();
+      if (text) steps.push(text.slice(0, 300));
+      if (steps.length >= 12) break;
+    }
+  }
+
+  const looksHowTo =
+    /방법|하는\s*법|절차|가이드|howto/i.test(name) ||
+    !!section ||
+    !!howtoHeading;
+  if (!looksHowTo || steps.length < 2) return null;
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name,
+    url: pageUrl,
+    step: steps.map((text, i) => ({
+      "@type": "HowToStep",
+      position: i + 1,
+      name: `단계 ${i + 1}`,
+      text,
+    })),
+  };
+}
+
 /** GEO: 인용·출처 힌트용 citation 목록 (본문 a[href] 추출) */
 export function extractCitationUrls(content: string, limit = 8) {
   if (!content) return [] as string[];

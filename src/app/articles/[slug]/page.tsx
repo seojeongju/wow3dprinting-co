@@ -13,6 +13,7 @@ import {
   buildArticleUrl,
   buildBreadcrumbJsonLd,
   buildFaqJsonLdFromContent,
+  buildHowToJsonLdFromContent,
   buildNewsArticleJsonLd,
   extractCitationUrls,
   getSiteContext,
@@ -255,10 +256,20 @@ export default async function ArticlePage({
   ]);
 
   const faqJsonLd = buildFaqJsonLdFromContent(article.content, articleUrl);
+  const howToJsonLd = buildHowToJsonLdFromContent(
+    article.content,
+    articleUrl,
+    article.title,
+  );
 
   const jsonLdGraph = {
     "@context": "https://schema.org",
-    "@graph": [newsJsonLd, breadcrumbJsonLd, ...(faqJsonLd ? [faqJsonLd] : [])],
+    "@graph": [
+      newsJsonLd,
+      breadcrumbJsonLd,
+      ...(faqJsonLd ? [faqJsonLd] : []),
+      ...(howToJsonLd ? [howToJsonLd] : []),
+    ],
   };
 
   return (

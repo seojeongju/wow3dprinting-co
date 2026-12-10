@@ -1,29 +1,33 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* 라이트 테마 단일 운영: dark: 유틸리티는 OS 설정이 아니라 .dark 클래스에만 반응 */
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --background: #ffffff;
   --foreground: #0f172a;
   --primary: #00cfd1; /* Cyber Teal */
+  --primary-foreground: #04282b;
   --secondary: #1e293b;
   --muted: #f8fafc;
+  --muted-foreground: #64748b;
+  --destructive: #dc2626;
+  --card: #ffffff;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-destructive: var(--destructive);
+  --color-card: var(--card);
   --font-sans: var(--font-noto-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #020617;
-    --foreground: #f8fafc;
-    --primary: #00f5f7;
-  }
 }
 
 body {
@@ -34,13 +38,27 @@ body {
   @apply antialiased scroll-smooth;
 }
 
-/* Premium Typography */
-h1, h2, h3 {
-  @apply tracking-tighter font-black italic uppercase leading-tight;
+/* 제목 기본값 — base 레이어에 두어 유틸리티 클래스로 덮어쓸 수 있게 한다 */
+@layer base {
+  h1, h2, h3 {
+    @apply tracking-tight font-bold leading-tight;
+  }
 }
 
+/* 기사 본문: 한글 가독성 기준 */
 .prose {
-  @apply max-w-none leading-relaxed min-w-0;
+  @apply max-w-none min-w-0;
+  line-height: 1.8;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.prose :where(h2, h3) {
+  letter-spacing: -0.02em;
+}
+
+.prose :where(a) {
+  text-underline-offset: 3px;
 }
 
 /* 삽입 이미지/미디어: 컨테이너 너비에 맞춰 자동 축소, 잘림 방지 */

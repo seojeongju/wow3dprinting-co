@@ -166,7 +166,7 @@ export default async function RootLayout({
           }}
         />
         {isWow3d ? <Wow3dHeader /> : <Header />}
-        <main className="flex-grow">{children}</main>
+        <main id="main-content" className="flex-grow">{children}</main>
         <Footer />
       </body>
     </html>

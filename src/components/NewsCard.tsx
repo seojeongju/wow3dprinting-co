@@ -14,7 +14,11 @@ interface NewsCardProps {
 
 export default function NewsCard({ article, priority, compact, horizontal }: NewsCardProps) {
   const extractValidThumbnail = (content: string) => {
-    const matches = Array.from(content.matchAll(/!\[.*?\]\(([^" \)]+).*?\)/g));
+    // 본문 첫 이미지: 레거시 마크다운 ![]() 과 TipTap HTML <img src> 모두 지원
+    const matches = [
+      ...Array.from(content.matchAll(/!\[.*?\]\(([^" \)]+).*?\)/g)),
+      ...Array.from(content.matchAll(/<img\b[^>]*?\ssrc=["']([^"']+)["']/gi)),
+    ];
     const excludeKeywords = ['spacer', 'pixel', 'logo', 'icon', 'banner', 'invisible', 'dot.gif', 'loading'];
 
     for (const match of matches) {
@@ -39,7 +43,8 @@ export default function NewsCard({ article, priority, compact, horizontal }: New
 
   const imageUrl = getProcessedImageUrl(article.thumbnailKey, fallbackImage);
 
-  const excerpt = getExcerpt(article.content, 120);
+  const excerpt = article.excerpt?.trim() || getExcerpt(article.content, 120);
+  const dateLabel = article.publishedAt ? format(new Date(article.publishedAt), 'yyyy.MM.dd') : null;
 
   if (horizontal) {
     return (
@@ -50,16 +55,20 @@ export default function NewsCard({ article, priority, compact, horizontal }: New
           </Link>
         )}
         <div className="flex flex-col justify-center gap-1.5 min-w-0 flex-1">
-          <span className="text-[9px] font-black uppercase tracking-[0.2em] text-primary">{article.category?.name || 'TECH'}</span>
+          {article.category?.name && (
+            <span className="text-xs font-bold text-muted-foreground">{article.category.name}</span>
+          )}
           <Link href={`/articles/${article.slug}`}>
-            <h4 className="text-base font-black leading-tight tracking-tight group-hover:text-primary transition-colors line-clamp-2 italic">
+            <h3 className="text-base font-bold leading-snug tracking-tight group-hover:underline line-clamp-2">
               {article.title}
-            </h4>
+            </h3>
           </Link>
-          <div className="flex items-center gap-2 text-[9px] text-muted-foreground font-bold uppercase opacity-50">
-            <Clock className="w-3 h-3" />
-            {article.publishedAt ? format(new Date(article.publishedAt), 'MMM d, yyyy') : 'Recent'}
-          </div>
+          {dateLabel && (
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock className="w-3 h-3" />
+              <time dateTime={new Date(article.publishedAt!).toISOString()}>{dateLabel}</time>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -93,8 +102,8 @@ export default function NewsCard({ article, priority, compact, horizontal }: New
                 unoptimized
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-8">
-                <span className="text-white text-[10px] font-black uppercase tracking-[0.4em] flex items-center gap-2">
-                  Read Intel <ArrowRight className="w-3 h-3" />
+                <span className="text-white text-sm font-bold flex items-center gap-2">
+                  기사 보기 <ArrowRight className="w-4 h-4" />
                 </span>
               </div>
             </div>
@@ -103,31 +112,31 @@ export default function NewsCard({ article, priority, compact, horizontal }: New
       )}
       
       <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-3">
-          <span className="px-3 py-1 bg-primary/5 text-primary text-[10px] font-black uppercase tracking-[0.2em] rounded-full">
-            {article.category?.name || 'INTelligence'}
-          </span>
-          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">
-            / {article.publishedAt ? format(new Date(article.publishedAt), 'yyyy.MM.dd') : 'Recent'}
-          </span>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {article.category?.name && (
+            <span className="px-2.5 py-1 bg-muted text-foreground font-bold rounded-full">
+              {article.category.name}
+            </span>
+          )}
+          {dateLabel && <time dateTime={new Date(article.publishedAt!).toISOString()}>{dateLabel}</time>}
         </div>
 
         <Link href={`/articles/${article.slug}`}>
-          <h3 className={`${priority ? 'text-4xl md:text-5xl lg:text-6xl' : 'text-2xl'} font-black tracking-tighter leading-[1.1] italic group-hover:text-primary transition-all duration-300`}>
+          <h3 className={`${priority ? 'text-3xl md:text-4xl lg:text-5xl leading-[1.2]' : 'text-xl leading-snug'} font-black tracking-tight group-hover:underline decoration-2 underline-offset-4`}>
             {article.title}
           </h3>
         </Link>
 
         {!compact && (
-          <p className={`text-foreground/80 leading-relaxed font-medium mb-2 ${priority ? 'text-xl lg:max-w-3xl' : 'text-base line-clamp-3'}`}>
-            {excerpt}...
+          <p className={`text-foreground/80 leading-relaxed ${priority ? 'text-lg lg:max-w-3xl line-clamp-4' : 'text-[15px] line-clamp-3'}`}>
+            {excerpt}
           </p>
         )}
 
         {priority && (
-          <Link href={`/articles/${article.slug}`} className="mt-4 w-fit flex items-center gap-3 text-[11px] font-black uppercase tracking-[0.3em] text-primary group-hover:translate-x-2 transition-transform">
-            Continue Reading
-            <div className="w-8 h-px bg-primary" />
+          <Link href={`/articles/${article.slug}`} className="mt-2 w-fit flex items-center gap-2 text-sm font-bold text-foreground hover:underline">
+            기사 전문 보기
+            <ArrowRight className="w-4 h-4" />
           </Link>
         )}
       </div>

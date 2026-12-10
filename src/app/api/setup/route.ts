@@ -2,11 +2,18 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { categories, articles } from '@/lib/db/schema';
 import { getRequestContext } from '@cloudflare/next-on-pages';
+import { assertAdminOrPassword } from '@/lib/admin-auth';
 
 export const runtime = 'edge';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    // 데이터를 쓰는 초기화 엔드포인트 — 관리자만 실행 가능 (?password= 또는 로그인 세션)
+    const auth = await assertAdminOrPassword(new URL(request.url).searchParams.get('password'));
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.message }, { status: 401 });
+    }
+
     const { env } = getRequestContext() as any;
     
     // 바인딩 존재 여부 체크 (디버깅용)
@@ -45,7 +52,7 @@ export async function GET() {
         content: '# 환영합니다\n\n이곳은 AI와 3D 프린팅의 미래를 다루는 전문 매체입니다.',
         categoryId: firstCategory.id,
         authorId: 'admin',
-        status: 'published'
+        status: 'draft'
       }).onConflictDoNothing();
     }
 
