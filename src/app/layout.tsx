@@ -5,6 +5,7 @@ import "./wow3d-theme.css";
 import Header from "@/components/Header";
 import Wow3dHeader from "@/components/Wow3dHeader";
 import Footer from "@/components/Footer";
+import PageViewBeacon from "@/components/PageViewBeacon";
 import { headers } from "next/headers";
 import {
   buildOrganizationJsonLd,
@@ -183,6 +184,7 @@ export default async function RootLayout({
         {isWow3d ? <Wow3dHeader /> : <Header />}
         <main id="main-content" className="flex-grow">{children}</main>
         <Footer />
+        <PageViewBeacon />
       </body>
     </html>
   );

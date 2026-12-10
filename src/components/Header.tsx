@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Menu, PlusCircle, Search, UserCog } from 'lucide-react';
+import { BarChart3, Menu, PlusCircle, Search, UserCog } from 'lucide-react';
 import { getSessionUser } from '@/lib/auth_edge';
 import { getDb } from '@/lib/db';
 import { articles } from '@/lib/db/schema';
@@ -120,6 +120,11 @@ export default async function Header() {
             </Link>
 
             {isAdmin && (
+              <Link href="/admin/stats" aria-label="방문 통계" title="방문 통계" className="hidden sm:block p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl transition-colors">
+                <BarChart3 className="w-6 h-6" />
+              </Link>
+            )}
+            {isAdmin && (
               <Link href="/admin" className="hidden sm:flex items-center gap-2 text-sm font-bold text-foreground bg-primary/10 px-4 py-2 rounded-xl border border-primary/20 hover:bg-primary/20 transition-colors">
                 <PlusCircle className="w-4 h-4" />
                 기사 작성
@@ -145,6 +150,13 @@ export default async function Header() {
                       </Link>
                     </li>
                   ))}
+                  {isAdmin && (
+                    <li>
+                      <Link href="/admin/stats" className="block py-3.5 text-base font-bold text-foreground">
+                        방문 통계
+                      </Link>
+                    </li>
+                  )}
                   <li>
                     <Link href={isAdmin ? '/admin' : '/admin/login'} rel="nofollow" className="block py-3.5 text-base font-bold text-foreground">
                       {isAdmin ? '기사 작성' : '관리자 로그인'}

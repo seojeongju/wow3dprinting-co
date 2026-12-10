@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(), // ULID or UUID as text
@@ -69,6 +69,20 @@ export const articleViews = sqliteTable('article_views', {
     .references(() => articles.id, { onDelete: 'cascade' }),
   views: integer('views').notNull().default(0),
 });
+
+/** 방문 통계 — 쿠키·개인정보 없이 날짜별 페이지뷰만 집계한다 */
+export const pageViews = sqliteTable(
+  'page_views',
+  {
+    day: text('day').notNull(), // KST 기준 YYYY-MM-DD
+    site: text('site', { enum: ['times', 'wow3d'] }).notNull(),
+    path: text('path').notNull(),
+    referrer: text('referrer').notNull().default(''), // 유입 도메인, 직접·내부 이동은 ''
+    device: text('device', { enum: ['mobile', 'desktop'] }).notNull(),
+    views: integer('views').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.site, table.path, table.referrer, table.device] })],
+);
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;

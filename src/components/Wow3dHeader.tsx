@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Menu, PlusCircle, Search, UserCog } from 'lucide-react';
+import { BarChart3, Menu, PlusCircle, Search, UserCog } from 'lucide-react';
 import { getSessionUser } from '@/lib/auth_edge';
 import { getNavCategories } from '@/lib/nav';
 import { buildContactMailto, getSiteInfo } from '@/lib/site-info';
@@ -102,6 +102,16 @@ export default async function Wow3dHeader() {
               <Search className="h-6 w-6" />
             </Link>
 
+            {isAdmin && (
+              <Link
+                href="/admin/stats"
+                aria-label="방문 통계"
+                title="방문 통계"
+                className="hidden sm:block rounded-lg p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <BarChart3 className="h-6 w-6" />
+              </Link>
+            )}
             {isAdmin ? (
               <Link href="/admin" className="w3-button hidden sm:inline-flex gap-2 px-3.5 py-2 text-sm">
                 <PlusCircle className="h-4 w-4" />
@@ -138,6 +148,13 @@ export default async function Wow3dHeader() {
                       기사제보 · 광고문의
                     </a>
                   </li>
+                  {isAdmin && (
+                    <li>
+                      <Link href="/admin/stats" className="block py-3.5 text-base font-semibold text-foreground">
+                        방문 통계
+                      </Link>
+                    </li>
+                  )}
                   <li>
                     <Link href={isAdmin ? '/admin' : '/admin/login'} rel="nofollow" className="block py-3.5 text-base font-semibold text-foreground">
                       {isAdmin ? '기사 작성' : '관리자 로그인'}
