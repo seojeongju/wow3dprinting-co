@@ -31,13 +31,25 @@ interface AiToolboxProps {
   }) => void;
   /** 어시스턴트 결과를 기사 본문 끝에 이어 붙이기 */
   onAppendContent?: (text: string) => void;
+  /** 에디터에서 선택한 텍스트 (어시스턴트 자동 채움) */
+  selectionText?: string;
+  /** 컴팩트(사이드 패널) 모드 */
+  compact?: boolean;
 }
 
-export default function AiToolbox({ adminPassword = '', onApply, onAppendContent }: AiToolboxProps) {
+export default function AiToolbox({
+  adminPassword = '',
+  onApply,
+  onAppendContent,
+  selectionText = '',
+  compact = false,
+}: AiToolboxProps) {
   const [panel, setPanel] = useState<'draft' | 'assist'>('draft');
   const [keyword, setKeyword] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isResearching, setIsResearching] = useState(false);
+  const [researchNote, setResearchNote] = useState('');
   const [searchResults, setSearchResults] = useState<
     Array<{ title: string; link: string; snippet: string; source: string }>
   >([]);
@@ -97,16 +109,53 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
     }
   };
 
+  const fetchResearchContext = async (filteredResults: typeof searchResults) => {
+    const urls = filteredResults.map((r) => r.link).filter(Boolean).slice(0, 4);
+    if (urls.length === 0) {
+      setResearchNote('');
+      return '';
+    }
+    setIsResearching(true);
+    setResearchNote('원문 수집 중…');
+    try {
+      const res = await fetch('/api/admin/ai/research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls, password: pwd() }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        context?: string;
+        fetched?: number;
+        failed?: number;
+        message?: string;
+      };
+      if (!res.ok || !data.success) {
+        setResearchNote(data.message || '원문 수집 실패 — 스니펫만 사용');
+        return '';
+      }
+      setResearchNote(`원문 ${data.fetched ?? 0}건 확보${data.failed ? ` · 실패 ${data.failed}` : ''}`);
+      return data.context || '';
+    } catch {
+      setResearchNote('원문 수집 오류 — 스니펫만 사용');
+      return '';
+    } finally {
+      setIsResearching(false);
+    }
+  };
+
   const runGenerate = async (filteredResults: typeof searchResults) => {
     setIsGenerating(true);
     setError('');
     try {
+      const researchContext = await fetchResearchContext(filteredResults);
       const res = await fetch('/api/admin/ai/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: keyword.trim(),
           searchResults: filteredResults,
+          researchContext: researchContext || undefined,
           password: pwd(),
           lengthPreset,
           ...(lengthPreset === 'custom' ? { lengthChars: lengthCustom } : {}),
@@ -138,6 +187,15 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const useSelectionInAssist = () => {
+    if (!selectionText.trim()) {
+      setError('에디터에서 문장을 선택한 뒤 다시 시도하세요.');
+      return;
+    }
+    setAssistText(selectionText);
+    setPanel('assist');
   };
 
   const handleGenerate = async () => {
@@ -202,36 +260,53 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
   };
 
   return (
-    <div className="bg-primary/[0.03] border border-primary/20 rounded-3xl p-6 mb-8 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <div
+      className={`bg-primary/[0.03] border border-primary/20 shadow-sm ${
+        compact ? 'rounded-2xl p-4 mb-0' : 'rounded-3xl p-6 mb-8'
+      }`}
+    >
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${compact ? 'mb-4' : 'mb-6'}`}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-primary/10 rounded-2xl flex items-center justify-center">
-            <Sparkles className="w-5 h-5 text-primary" />
+          <div className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} bg-primary/10 rounded-2xl flex items-center justify-center`}>
+            <Sparkles className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} text-primary`} />
           </div>
           <div>
-            <h3 className="text-sm font-black uppercase tracking-widest text-primary">AI 기사 스튜디오</h3>
-            <p className="text-xs text-muted-foreground font-medium opacity-70">
-              자료 검색·신문 기사 형식 초안·문장 다듬기 (AI + Serper)
-            </p>
+            <h3 className="text-sm font-black uppercase tracking-widest text-primary">AI 스튜디오</h3>
+            {!compact && (
+              <p className="text-xs text-muted-foreground font-medium opacity-70">
+                원문 리서치·초안·문장 다듬기
+              </p>
+            )}
           </div>
         </div>
         <div className="flex rounded-xl border bg-background p-1 text-[10px] font-black uppercase tracking-wider">
           <button
             type="button"
             onClick={() => setPanel('draft')}
-            className={`px-4 py-2 rounded-lg transition-colors ${panel === 'draft' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`px-3 py-1.5 rounded-lg transition-colors ${panel === 'draft' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           >
-            자료·초안
+            초안
           </button>
           <button
             type="button"
             onClick={() => setPanel('assist')}
-            className={`px-4 py-2 rounded-lg transition-colors ${panel === 'assist' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`px-3 py-1.5 rounded-lg transition-colors ${panel === 'assist' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           >
-            문장 어시스턴트
+            문장
           </button>
         </div>
       </div>
+
+      {selectionText.trim() ? (
+        <button
+          type="button"
+          onClick={useSelectionInAssist}
+          className="w-full mb-3 flex items-center justify-center gap-2 py-2 rounded-xl border border-dashed border-primary/40 text-[10px] font-bold text-primary hover:bg-primary/5"
+        >
+          <ClipboardPaste className="w-3 h-3" />
+          선택 구간 어시스턴트로 ({Math.min(selectionText.length, 999)}자)
+        </button>
+      ) : null}
 
       {error && (
         <div className="p-3 bg-destructive/10 text-destructive text-xs font-bold rounded-xl border border-destructive/20 mb-4 whitespace-pre-wrap">
@@ -373,14 +448,21 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
             </div>
           )}
 
+          {(isResearching || researchNote) && (
+            <p className="text-[10px] font-bold text-muted-foreground flex items-center gap-2">
+              {isResearching ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+              {researchNote || '원문 수집 중…'}
+            </p>
+          )}
+
           <button
             type="button"
             onClick={handleGenerate}
-            disabled={isGenerating || !keyword.trim()}
+            disabled={isGenerating || isResearching || !keyword.trim()}
             className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-primary text-primary-foreground rounded-2xl font-black uppercase tracking-widest text-xs hover:shadow-xl transition-all active:scale-95 shadow-lg shadow-primary/20 disabled:opacity-50"
           >
-            {isGenerating ? <Loader2 className="w-5 h-5 animate-spin" /> : <ListPlus className="w-5 h-5" />}
-            AI 기반 기사 초안 자동 작성
+            {isGenerating || isResearching ? <Loader2 className="w-5 h-5 animate-spin" /> : <ListPlus className="w-5 h-5" />}
+            {isResearching ? '원문 리서치 중…' : isGenerating ? '초안 작성 중…' : '원문 리서치 + 초안 작성'}
           </button>
         </div>
       )}
@@ -388,7 +470,7 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
       {panel === 'assist' && (
         <div className="space-y-3">
           <p className="text-[10px] text-muted-foreground">
-            본문 입력란에서 쓴 문장을 복사해 넣거나, 아래에 직접 입력하세요. 제목 후보는 짧은 요지만 있어도 됩니다.
+            에디터에서 드래그 선택 후 버블 메뉴(다듬기/확장/압축)를 쓰거나, 아래에 붙여넣으세요.
           </p>
           <textarea
             value={assistContext}

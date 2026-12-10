@@ -20,6 +20,8 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       prompt?: string;
       searchResults?: Array<{ title?: string; source?: string; snippet?: string; link?: string }>;
+      /** 원문 fetch 리서치 컨텍스트 (GEO 인용용) */
+      researchContext?: string;
       password?: string;
       /** 분량 프리셋 (기본 medium) */
       lengthPreset?: string;
@@ -74,6 +76,8 @@ export async function POST(request: NextRequest) {
         )
         .join('\n\n') || '';
 
+    const researchContext = (body.researchContext || '').trim().slice(0, 14000);
+
     const systemInstruction = `당신은 3D 프린팅·제조·로봇 분야 전문 신문(기술면) 편집자이자 SEO·AEO·GEO 최적화 담당입니다.
 출력 JSON 키: title, slug, content, excerpt, keywords.
 
@@ -85,15 +89,19 @@ export async function POST(request: NextRequest) {
 - content 안에 기사 제목을 #/## 로 다시 쓰지 마세요.
 - (A) 리드: ## 없이 평문 단락 1~2개. 5W1H.
 - (B) ## 소제목 + 서술 문단 블록 최소 2개(권장 3~4). 그중 1개는 질문형(끝에 ?) 권장.
-- 말미에 참고 자료가 있으면 ## 참고 자료 아래에 마크다운 링크 2~5개.
+- 말미에 참고 자료가 있으면 ## 참고 자료 아래에 마크다운 링크 2~5개(반드시 제공된 URL만).
 - 톤: 객관적 뉴스체. 없는 수치·인용·고유명사 생성 금지.
+- 원문 리서치가 있으면 사실·수치·고유명사는 원문에서만 인용하고 URL을 명시하세요.
 
 ${optionBlock}`;
 
     const userText = `주제/키워드: ${prompt}
 
-참고 자료:
-${searchContext || '(참고 자료 없음 — 주제에 맞는 일반적인 구조의 초안을 작성하세요.)'}
+참고 스니펫:
+${searchContext || '(스니펫 없음)'}
+
+원문 리서치:
+${researchContext || '(원문 fetch 없음 — 스니펫·주제만 사용)'}
 
 title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [이번 생성 옵션]을 우선 적용하세요.`;
 

@@ -34,22 +34,38 @@ import {
   ListOrdered,
   Trash2,
   Undo,
-  Redo
+  Redo,
+  Wand2,
+  Expand,
+  Minimize2,
+  Loader2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+
+type InlineAssistAction = 'rewrite' | 'expand' | 'shorten';
 
 interface TiptapEditorProps {
   content: string;
   onChange: (content: string) => void;
   /** 미디어 업로드 시 ADMIN_PASSWORD 폴백 (세션 없을 때) */
   adminPassword?: string;
+  /** 선택 텍스트 변경 시 (문장 어시스턴트 연동) */
+  onSelectionTextChange?: (text: string) => void;
 }
 
-export default function TiptapEditor({ content, onChange, adminPassword = '' }: TiptapEditorProps) {
+export default function TiptapEditor({
+  content,
+  onChange,
+  adminPassword = '',
+  onSelectionTextChange,
+}: TiptapEditorProps) {
   const [isHtmlMode, setIsHtmlMode] = useState(false);
   const [htmlContent, setHtmlContent] = useState(content);
+  const [inlineBusy, setInlineBusy] = useState<InlineAssistAction | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const onSelectionRef = useRef(onSelectionTextChange);
+  onSelectionRef.current = onSelectionTextChange;
 
   const editor = useEditor({
     extensions: [
@@ -109,6 +125,14 @@ export default function TiptapEditor({ content, onChange, adminPassword = '' }: 
       onChange(html);
       setHtmlContent(html);
     },
+    onSelectionUpdate: ({ editor }) => {
+      const text = editor.state.selection.empty ? '' : editor.state.doc.textBetween(
+        editor.state.selection.from,
+        editor.state.selection.to,
+        ' ',
+      );
+      onSelectionRef.current?.(text.trim());
+    },
   });
 
   useEffect(() => {
@@ -116,6 +140,39 @@ export default function TiptapEditor({ content, onChange, adminPassword = '' }: 
       editor.commands.setContent(content);
     }
   }, [content, editor]);
+
+  const runInlineAssist = useCallback(
+    async (action: InlineAssistAction) => {
+      if (!editor || editor.state.selection.empty || inlineBusy) return;
+      const selected = editor.state.doc
+        .textBetween(editor.state.selection.from, editor.state.selection.to, ' ')
+        .trim();
+      if (!selected) return;
+
+      setInlineBusy(action);
+      try {
+        const res = await fetch('/api/admin/ai/assist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action,
+            text: selected,
+            password: adminPassword || undefined,
+          }),
+        });
+        const data = (await res.json()) as { success?: boolean; result?: string; message?: string };
+        if (!res.ok || !data.success || !data.result) {
+          throw new Error(data.message || '인라인 AI 실패');
+        }
+        editor.chain().focus().insertContent(data.result).run();
+      } catch (err) {
+        alert(err instanceof Error ? err.message : '인라인 AI 오류');
+      } finally {
+        setInlineBusy(null);
+      }
+    },
+    [adminPassword, editor, inlineBusy],
+  );
 
   const addImage = useCallback(() => fileInputRef.current?.click(), []);
   const addVideo = useCallback(() => videoInputRef.current?.click(), []);
@@ -235,8 +292,52 @@ export default function TiptapEditor({ content, onChange, adminPassword = '' }: 
             </div>
           </BubbleMenu>
         )}
-        <div className="p-10 md:p-20 min-h-[800px] prose prose-lg prose-zinc max-w-none min-w-0 overflow-x-hidden focus:outline-none bg-gray-50/10 [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full">
-          <EditorContent editor={editor} className="min-h-[600px] outline-none" />
+        {editor && (
+          <BubbleMenu
+            editor={editor}
+            shouldShow={({ editor, state }: any) => {
+              if (editor.isActive('image') || editor.isActive('video')) return false;
+              const { empty, from, to } = state.selection;
+              if (empty || to - from < 2) return false;
+              return true;
+            }}
+          >
+            <div className="bg-zinc-900 text-white border border-white/10 shadow-2xl rounded-2xl flex items-center p-1.5 gap-1">
+              <button
+                type="button"
+                disabled={!!inlineBusy}
+                onClick={() => void runInlineAssist('rewrite')}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-white/10 disabled:opacity-50"
+                title="선택 문장 다듬기"
+              >
+                {inlineBusy === 'rewrite' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
+                다듬기
+              </button>
+              <button
+                type="button"
+                disabled={!!inlineBusy}
+                onClick={() => void runInlineAssist('expand')}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-white/10 disabled:opacity-50"
+                title="선택 구간 확장"
+              >
+                {inlineBusy === 'expand' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Expand className="w-3.5 h-3.5" />}
+                확장
+              </button>
+              <button
+                type="button"
+                disabled={!!inlineBusy}
+                onClick={() => void runInlineAssist('shorten')}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-white/10 disabled:opacity-50"
+                title="선택 구간 압축"
+              >
+                {inlineBusy === 'shorten' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minimize2 className="w-3.5 h-3.5" />}
+                압축
+              </button>
+            </div>
+          </BubbleMenu>
+        )}
+        <div className="p-6 md:p-12 min-h-[520px] prose prose-lg prose-zinc max-w-none min-w-0 overflow-x-hidden focus:outline-none bg-gray-50/10 [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full">
+          <EditorContent editor={editor} className="min-h-[420px] outline-none" />
         </div>
       </div>
 

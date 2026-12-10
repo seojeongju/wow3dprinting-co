@@ -4,22 +4,14 @@ import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { 
-  Clock, 
   ExternalLink, 
   Edit3, 
-  FileText, 
-  CheckCircle2, 
   Layers, 
-  Globe, 
-  Laptop,
   ArrowRight,
-  Filter,
   Trash2,
   Image as ImageIcon,
   UploadCloud,
   X,
-  Eye,
-  Type,
   Loader2,
   Search,
   Tags
@@ -41,6 +33,11 @@ const DocumentUploader = dynamic(() => import('@/components/DocumentUploader'), 
   loading: () => <div className="h-[80px] w-full bg-primary/5 animate-pulse rounded-2xl" />
 });
 
+const ArticlePreviewPanel = dynamic(() => import('@/components/ArticlePreviewPanel'), {
+  ssr: false,
+  loading: () => <div className="h-[280px] w-full bg-muted animate-pulse rounded-2xl" />,
+});
+
 interface Category {
   id: number;
   name: string;
@@ -59,6 +56,8 @@ export default function AdminPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [clearThumbnail, setClearThumbnail] = useState(false);
+  const [selectionText, setSelectionText] = useState('');
+  const [rightTab, setRightTab] = useState<'ai' | 'preview'>('ai');
   
   // 페이지네이션 상태
   const [currentPage, setCurrentPage] = useState(1);
@@ -355,53 +354,128 @@ export default function AdminPage() {
     }
   };
 
+  const selectedCategoryName = categories.find((c) => String(c.id) === formData.categoryId)?.name;
+
+  const filteredArticles = articles.filter((a) => {
+    const tabOk = activeTab === 'all' || a.status === 'draft';
+    const term = searchTerm.toLowerCase().trim();
+    const searchOk =
+      !term ||
+      a.title.toLowerCase().includes(term) ||
+      (a.content && a.content.toLowerCase().includes(term)) ||
+      a.slug.toLowerCase().includes(term);
+    const artDate = new Date(a.publishedAt || a.id).toISOString().split('T')[0];
+    const startOk = !startDate || artDate >= startDate;
+    const endOk = !endDate || artDate <= endDate;
+    return tabOk && searchOk && startOk && endOk;
+  });
+
   if (loading) {
     return <div className="container mx-auto px-4 py-8"><p>Loading categories...</p></div>;
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-4xl">
-      <h1 className={`text-3xl font-black mb-8 border-b pb-4 ${editingId ? 'text-blue-600' : ''}`}>
-        {editingId ? '기사 수정 모드 (Editing)' : '기사 등록 대시보드'}
-      </h1>
+    <div className="w-full max-w-[1680px] mx-auto px-3 md:px-5 py-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 border-b pb-4">
+        <div>
+          <h1 className={`text-2xl md:text-3xl font-black tracking-tighter ${editingId ? 'text-blue-600' : ''}`}>
+            {editingId ? '기사 수정 워크스페이스' : '기사 작성 워크스페이스'}
+          </h1>
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground mt-1">
+            목록 · 에디터 · AI / 미리보기
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {editingId ? (
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              className="px-4 py-2 rounded-xl border text-xs font-bold hover:bg-muted"
+            >
+              수정 취소
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="px-4 py-2 rounded-xl border text-xs font-bold hover:bg-muted"
+          >
+            사이트로
+          </button>
+        </div>
+      </div>
       
       {error && (
-        <div className="bg-destructive/10 text-destructive p-4 rounded-md mb-6 font-bold text-sm">
+        <div className="bg-destructive/10 text-destructive p-4 rounded-md mb-4 font-bold text-sm">
           {error}
         </div>
       )}
       
       {success && (
-        <div className="bg-green-50 text-green-700 p-4 rounded-md mb-6 font-bold text-sm border border-green-200">
+        <div className="bg-green-50 text-green-700 p-4 rounded-md mb-4 font-bold text-sm border border-green-200">
           {success}
         </div>
       )}
 
-      {/* AI 어시스턴트 도구 상자 */}
-      <Suspense fallback={<div className="h-[200px] w-full bg-primary/5 animate-pulse rounded-3xl" />}>
-        <AiToolbox
-          adminPassword={formData.password}
-          onApply={(data) => {
-            setFormData((prev) => ({
-              ...prev,
-              title: data.title || prev.title,
-              slug: data.slug || toSeoSlug(data.title) || prev.slug,
-              content: ensureHtmlContent(data.content || ''),
-              excerpt: data.excerpt || autoExcerptFromContent(data.content || '') || prev.excerpt,
-              seoKeywords: data.keywords || prev.seoKeywords,
-            }));
-          }}
-          onAppendContent={(text) => {
-            const chunk = ensureHtmlContent(text);
-            setFormData((prev) => ({
-              ...prev,
-              content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
-            }));
-          }}
-        />
-      </Suspense>
+      <div className="grid grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_360px] gap-5 items-start">
+        {/* 좌측: 기사 목록 */}
+        <aside className="xl:sticky xl:top-4 space-y-3 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border bg-white p-3">
+          <div className="flex gap-1 p-1 bg-muted rounded-xl">
+            <button
+              type="button"
+              onClick={() => setActiveTab('all')}
+              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${activeTab === 'all' ? 'bg-background shadow' : 'text-muted-foreground'}`}
+            >
+              전체
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('draft')}
+              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${activeTab === 'draft' ? 'bg-background shadow' : 'text-muted-foreground'}`}
+            >
+              임시
+            </button>
+          </div>
+          <input
+            type="text"
+            placeholder="목록 검색…"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full px-3 py-2 bg-muted/40 rounded-xl text-[11px] font-bold outline-none focus:ring-2 focus:ring-primary"
+          />
+          <div className="space-y-1.5">
+            {filteredArticles.slice(0, 40).map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                onClick={() => handleLoadForEdit(item)}
+                className={`w-full text-left p-3 rounded-xl border transition-all ${
+                  editingId === item.id
+                    ? 'border-primary bg-primary/5'
+                    : 'border-transparent hover:bg-muted/50'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 mb-1">
+                  <span
+                    className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
+                      item.status === 'published' ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600'
+                    }`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+                <p className="text-xs font-bold line-clamp-2 leading-snug">{item.title}</p>
+              </button>
+            ))}
+            {filteredArticles.length === 0 && (
+              <p className="text-[10px] text-muted-foreground text-center py-8">기사 없음</p>
+            )}
+          </div>
+        </aside>
 
-      <form onSubmit={handleSubmit} className="space-y-6 bg-muted/20 p-6 rounded-lg border">
+        {/* 중앙: 작성 폼 */}
+        <main>
+      <form onSubmit={handleSubmit} className="space-y-5 bg-muted/20 p-5 md:p-6 rounded-2xl border">
         
         {/* 보안: 관리자 비밀번호 (옵션 기능) */}
         <div className="grid gap-2">
@@ -613,239 +687,142 @@ export default function AdminPage() {
               <Edit3 className="w-4 h-4 text-primary" />
               스마트 콘텐츠 에디터 *
             </label>
-            <Suspense fallback={<div className="h-[600px] w-full bg-muted animate-pulse rounded-[2.5rem]" />}>
+            <Suspense fallback={<div className="h-[520px] w-full bg-muted animate-pulse rounded-[2.5rem]" />}>
               <TiptapEditor 
                 content={formData.content} 
                 onChange={handleEditorChange}
                 adminPassword={formData.password}
+                onSelectionTextChange={setSelectionText}
               />
             </Suspense>
             <p className="text-[10px] text-muted-foreground italic mt-2">
-              * H2 소제목·링크·이미지 alt는 SEO/AEO에 반영됩니다. AI 초안은 HTML로 변환되어 에디터에 들어갑니다.
+              * 텍스트 드래그 → 다듬기/확장/압축. H2·링크·alt는 SEO/AEO에 반영됩니다.
             </p>
           </div>
         </div>
 
-        <div className="pt-4 flex justify-end gap-4 border-t">
+        <div className="pt-4 flex justify-end gap-3 border-t sticky bottom-0 bg-muted/90 backdrop-blur-md py-4 -mx-5 md:-mx-6 px-5 md:px-6 rounded-b-2xl">
            {editingId ? (
              <>
                <button
                  type="button"
                  onClick={handleCancelEdit}
-                 className="px-6 py-2 rounded-md border font-bold hover:bg-muted transition-colors"
+                 className="px-5 py-2.5 rounded-xl border font-bold text-sm hover:bg-muted transition-colors"
                >
                  수정 취소
                </button>
                <button
                  type="submit"
                  disabled={submitting}
-                 className="px-6 py-2 rounded-md bg-blue-600 text-white font-bold hover:bg-blue-700 transition-colors disabled:opacity-50"
+                 className="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
                >
-                 {submitting ? '수정 중...' : '기사 수정 완료 (Update)'}
+                 {submitting ? '수정 중...' : '수정 저장'}
                </button>
              </>
            ) : (
-             <>
-               <button
-                 type="button"
-                 onClick={() => router.push('/')}
-                 className="px-6 py-2 rounded-md border font-bold hover:bg-muted transition-colors"
-               >
-                 취소
-               </button>
-               <button
-                 type="submit"
-                 disabled={submitting}
-                 className="px-6 py-2 rounded-md bg-primary text-primary-foreground font-bold hover:opacity-90 transition-opacity disabled:opacity-50"
-               >
-                 {submitting ? '업로드 중...' : '기사 등록 (Submit)'}
-               </button>
-             </>
+             <button
+               type="submit"
+               disabled={submitting}
+               className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50"
+             >
+               {submitting ? '업로드 중...' : '기사 등록'}
+             </button>
            )}
         </div>
       </form>
 
-      {/* 기사 관리 섹션 */}
-      <div id="management-section" className="mt-20 border-t pt-20 mb-32">
-        <div className="flex flex-col md:flex-row md:items-center justify-between mb-10 gap-6">
-          <div className="flex flex-col gap-2">
-            <h2 className="text-2xl font-black italic tracking-tighter">Contents Cloud Management</h2>
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-[0.2em] opacity-60">기사 상태 및 게시 채널 통합 관리</p>
-          </div>
-          
-          <div className="flex p-1 bg-muted rounded-xl border">
-            <button 
-              onClick={() => setActiveTab('all')}
-              className={`px-6 py-2.5 rounded-lg text-xs font-black transition-all ${activeTab === 'all' ? 'bg-background shadow-lg' : 'text-muted-foreground hover:text-foreground'}`}
-            >
-              전체 기사
-            </button>
-            <button 
-              onClick={() => setActiveTab('draft')}
-              className={`px-6 py-2.5 rounded-lg text-xs font-black transition-all ${activeTab === 'draft' ? 'bg-background shadow-lg' : 'text-muted-foreground hover:text-foreground'}`}
-            >
-              임시저장
-            </button>
-          </div>
-        </div>
-
-        {/* 필터 및 검색 바 */}
-        <div className="flex flex-col md:flex-row gap-4 mb-8 p-6 bg-white border border-gray-100 rounded-[2rem] shadow-sm">
-          <div className="flex-1 relative">
-            <input 
-              type="text"
-              placeholder="제목, 내용 또는 슬러그 검색..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 bg-muted/20 border-none rounded-xl text-xs font-bold focus:ring-2 focus:ring-primary outline-none"
-            />
-            <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/50">
-              <Filter className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <input 
+      {/* 상세 관리(삭제·미리보기 링크) */}
+      <div id="management-section" className="mt-10 mb-16 border-t pt-8">
+        <div className="flex items-center justify-between mb-4 gap-4">
+          <h2 className="text-lg font-black tracking-tighter">기사 관리</h2>
+          <div className="flex gap-2 items-center">
+            <input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="px-4 py-3 bg-muted/20 border-none rounded-xl text-[10px] font-black focus:ring-2 focus:ring-primary outline-none"
+              className="px-3 py-2 bg-muted/30 rounded-xl text-[10px] font-black outline-none"
             />
-            <span className="flex items-center text-gray-300">~</span>
-            <input 
+            <span className="text-muted-foreground text-xs">~</span>
+            <input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="px-4 py-3 bg-muted/20 border-none rounded-xl text-[10px] font-black focus:ring-2 focus:ring-primary outline-none"
+              className="px-3 py-2 bg-muted/30 rounded-xl text-[10px] font-black outline-none"
             />
-            {(searchTerm || startDate || endDate) && (
-              <button 
-                onClick={() => {
-                  setSearchTerm('');
-                  setStartDate('');
-                  setEndDate('');
-                }}
-                className="px-4 py-3 bg-red-50 text-red-500 rounded-xl text-[10px] font-black hover:bg-red-500 hover:text-white transition-all"
-              >
-                초기화
-              </button>
-            )}
           </div>
         </div>
-
-        <div className="grid gap-4">
+        <div className="grid gap-3">
           {(() => {
-            const filtered = articles.filter(a => {
-              // 1. 탭 필터 (전체 또는 임시저장)
-              const tabOk = activeTab === 'all' || a.status === 'draft';
-              
-              // 2. 키워드 검색 (제목, 본문, 슬러그)
-              const term = searchTerm.toLowerCase().trim();
-              const searchOk = !term || 
-                a.title.toLowerCase().includes(term) || 
-                (a.content && a.content.toLowerCase().includes(term)) || 
-                a.slug.toLowerCase().includes(term);
-
-              // 3. 발행 날짜 필터
-              // 기사 날짜를 YYYY-MM-DD 형식으로 변환
-              const artDate = new Date(a.publishedAt || a.id).toISOString().split('T')[0];
-              const startOk = !startDate || artDate >= startDate;
-              const endOk = !endDate || artDate <= endDate;
-
-              return tabOk && searchOk && startOk && endOk;
-            });
-            const totalPages = Math.ceil(filtered.length / itemsPerPage);
-            const paginated = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-
+            const totalPages = Math.ceil(filteredArticles.length / itemsPerPage) || 1;
+            const paginated = filteredArticles.slice(
+              (currentPage - 1) * itemsPerPage,
+              currentPage * itemsPerPage,
+            );
             return (
               <>
                 {paginated.map((item) => (
-                  <div key={item.id} className="group bg-white border border-gray-100 p-6 rounded-[2rem] hover:border-primary/20 hover:shadow-xl transition-all duration-500">
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                      <div className="flex-1 flex flex-col gap-3">
-                        <div className="flex items-center gap-3">
-                          <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${item.status === 'published' ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600 animate-pulse'}`}>
-                            {item.status}
-                          </span>
-                          <div className="flex items-center gap-2 text-[10px] font-bold text-gray-300">
-                            {(item.targetSites === 'times' || item.targetSites === 'both') && <Globe className="w-3 h-3 text-blue-400" />}
-                            {(item.targetSites === 'wow3d' || item.targetSites === 'both') && <Laptop className="w-3 h-3 text-orange-400" />}
-                            <span className="ml-1 uppercase tracking-tighter">{item.targetSites}</span>
-                          </div>
-                        </div>
-                        <h3 className="text-base font-black text-gray-800 leading-snug group-hover:text-primary transition-colors line-clamp-1">{item.title}</h3>
-                        <div className="flex items-center gap-4 text-[10px] font-bold text-gray-400">
-                          <span className="flex items-center gap-1.5"><Clock className="w-3 h-3" /> {new Date(item.publishedAt || (item as any).id).toLocaleDateString('ko-KR')}</span>
-                          <span className="flex items-center gap-1.5"><FileText className="w-3 h-3" /> {item.slug}</span>
-                        </div>
+                  <div
+                    key={item.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border p-4 rounded-2xl"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${
+                            item.status === 'published'
+                              ? 'bg-green-50 text-green-600'
+                              : 'bg-orange-50 text-orange-600'
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground uppercase">{item.targetSites}</span>
                       </div>
-                      
-                      <div className="flex items-center gap-3">
-                        <button 
-                          onClick={() => handleLoadForEdit(item)}
-                          className="shrink-0 flex items-center gap-2 px-6 py-3 bg-blue-50 text-blue-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-blue-500 hover:text-white transition-all shadow-sm border border-blue-100"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          내용 수정하기
-                        </button>
-                        <a 
-                          href={`/articles/${item.slug}`}
-                          target="_blank"
-                          className="p-3 bg-muted/20 text-muted-foreground rounded-xl hover:bg-muted transition-colors border"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
-                        <button 
-                          onClick={() => handleDelete(item.id)}
-                          className="p-3 bg-red-50 text-red-400 rounded-xl hover:bg-red-500 hover:text-white transition-all border border-red-100"
-                          title="기사 삭제"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      <p className="text-sm font-bold truncate">{item.title}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadForEdit(item)}
+                        className="px-3 py-2 rounded-xl bg-blue-50 text-blue-600 text-[10px] font-black"
+                      >
+                        수정
+                      </button>
+                      <a
+                        href={`/articles/${item.slug}`}
+                        target="_blank"
+                        className="p-2 rounded-xl border text-muted-foreground"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        className="p-2 rounded-xl bg-red-50 text-red-400"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 ))}
-
-                {/* 페이지네이션 컨트롤 */}
                 {totalPages > 1 && (
-                  <div className="flex items-center justify-center gap-2 mt-12 pb-10">
+                  <div className="flex justify-center gap-2 pt-4">
                     <button
+                      type="button"
                       disabled={currentPage === 1}
-                      onClick={() => {
-                        setCurrentPage(prev => Math.max(1, prev - 1));
-                        document.getElementById('management-section')?.scrollIntoView({ behavior: 'smooth' });
-                      }}
-                      className="p-2.5 rounded-xl border bg-white disabled:opacity-30 hover:bg-muted transition-colors"
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="p-2 rounded-xl border disabled:opacity-30"
                     >
                       <ArrowRight className="w-4 h-4 rotate-180" />
                     </button>
-                    
-                    <div className="flex gap-1.5">
-                      {Array.from({ length: totalPages }).map((_, i) => (
-                        <button
-                          key={i + 1}
-                          onClick={() => {
-                            setCurrentPage(i + 1);
-                            document.getElementById('management-section')?.scrollIntoView({ behavior: 'smooth' });
-                          }}
-                          className={`w-10 h-10 rounded-xl text-[10px] font-black transition-all border ${
-                            currentPage === i + 1 
-                              ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20' 
-                              : 'bg-white text-muted-foreground hover:border-gray-300'
-                          }`}
-                        >
-                          {i + 1}
-                        </button>
-                      ))}
-                    </div>
-
+                    <span className="text-xs font-bold self-center">
+                      {currentPage} / {totalPages}
+                    </span>
                     <button
+                      type="button"
                       disabled={currentPage === totalPages}
-                      onClick={() => {
-                        setCurrentPage(prev => Math.min(totalPages, prev + 1));
-                        document.getElementById('management-section')?.scrollIntoView({ behavior: 'smooth' });
-                      }}
-                      className="p-2.5 rounded-xl border bg-white disabled:opacity-30 hover:bg-muted transition-colors"
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="p-2 rounded-xl border disabled:opacity-30"
                     >
                       <ArrowRight className="w-4 h-4" />
                     </button>
@@ -854,14 +831,69 @@ export default function AdminPage() {
               </>
             );
           })()}
-
-          {articles.length === 0 && (
-             <div className="py-20 text-center border-2 border-dashed border-gray-100 rounded-[3rem] bg-gray-50/20">
-                <Layers className="w-12 h-12 text-gray-200 mx-auto mb-4 opacity-50" />
-                <p className="text-xs font-black uppercase tracking-widest text-gray-300 italic">No Articles Data Streamed ...</p>
-             </div>
-          )}
         </div>
+      </div>
+        </main>
+
+        {/* 우측: AI + 미리보기 */}
+        <aside className="xl:sticky xl:top-4 space-y-3 max-h-[calc(100vh-6rem)] overflow-y-auto">
+          <div className="flex p-1 bg-muted rounded-xl border">
+            <button
+              type="button"
+              onClick={() => setRightTab('ai')}
+              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${rightTab === 'ai' ? 'bg-background shadow' : 'text-muted-foreground'}`}
+            >
+              AI
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('preview')}
+              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${rightTab === 'preview' ? 'bg-background shadow' : 'text-muted-foreground'}`}
+            >
+              미리보기
+            </button>
+          </div>
+
+          {rightTab === 'ai' ? (
+            <Suspense fallback={<div className="h-[200px] w-full bg-primary/5 animate-pulse rounded-2xl" />}>
+              <AiToolbox
+                compact
+                adminPassword={formData.password}
+                selectionText={selectionText}
+                onApply={(data) => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    title: data.title || prev.title,
+                    slug: data.slug || toSeoSlug(data.title) || prev.slug,
+                    content: ensureHtmlContent(data.content || ''),
+                    excerpt: data.excerpt || autoExcerptFromContent(data.content || '') || prev.excerpt,
+                    seoKeywords: data.keywords || prev.seoKeywords,
+                  }));
+                  setRightTab('preview');
+                }}
+                onAppendContent={(text) => {
+                  const chunk = ensureHtmlContent(text);
+                  setFormData((prev) => ({
+                    ...prev,
+                    content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
+                  }));
+                }}
+              />
+            </Suspense>
+          ) : (
+            <div className="rounded-2xl border bg-white p-3 min-h-[420px]">
+              <Suspense fallback={<div className="h-[280px] bg-muted animate-pulse rounded-2xl" />}>
+                <ArticlePreviewPanel
+                  title={formData.title}
+                  excerpt={formData.excerpt}
+                  contentHtml={formData.content}
+                  thumbnailUrl={thumbnailPreview}
+                  categoryName={selectedCategoryName}
+                />
+              </Suspense>
+            </div>
+          )}
+        </aside>
       </div>
     </div>
   );
