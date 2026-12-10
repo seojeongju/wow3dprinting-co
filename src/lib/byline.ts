@@ -16,7 +16,7 @@ const NOT_A_NAME = new Set(['본지', '취재', '객원', '수습', '전문', '�
  */
 export function resolveByline(content: string, siteTitle: string): Byline {
   const tail = stripHtmlAndMarkdown(content || '').slice(-300);
-  const matches = Array.from(tail.matchAll(/(?:^|[\s([=/·|])([가-힣]{2,4})\s?기자(?![가-힣])/g));
+  const matches = Array.from(tail.matchAll(/(?:^|[\s([=/·|:：,])([가-힣]{2,4})\s?기자(?![가-힣])/g));
 
   for (let i = matches.length - 1; i >= 0; i--) {
     const name = matches[i][1];
