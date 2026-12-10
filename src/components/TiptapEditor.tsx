@@ -33,11 +33,13 @@ import {
   Wand2,
   Expand,
   Minimize2,
+  Maximize2,
   Loader2,
   Search,
   Replace,
   Highlighter,
   Slash,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
@@ -81,12 +83,15 @@ export default function TiptapEditor({
   const [findQuery, setFindQuery] = useState('');
   const [replaceQuery, setReplaceQuery] = useState('');
   const [selectedPlain, setSelectedPlain] = useState('');
+  const [focusMode, setFocusMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const onSelectionRef = useRef(onSelectionTextChange);
+  const lastEmittedHtml = useRef(content);
   onSelectionRef.current = onSelectionTextChange;
 
   const editor = useEditor({
+    immediatelyRender: false,
     extensions: [
       StarterKit.configure({
         bulletList: { HTMLAttributes: { class: 'list-disc ml-6 space-y-2' } },
@@ -134,13 +139,21 @@ export default function TiptapEditor({
       }),
       Placeholder.configure({
         placeholder: '기사를 작성하세요. `/` 로 사진·표·FAQ 등을 삽입할 수 있습니다.',
-        emptyEditorClass: 'is-editor-empty before:content-[attr(data-placeholder)] before:text-gray-300 before:absolute before:pointer-events-none',
+        emptyEditorClass:
+          'is-editor-empty relative before:content-[attr(data-placeholder)] before:text-gray-300 before:float-left before:h-0 before:pointer-events-none',
       }),
       Highlight,
     ],
     content: content,
+    editorProps: {
+      attributes: {
+        class:
+          'prose prose-lg prose-zinc max-w-none min-h-[60vh] focus:outline-none px-1 caret-zinc-900',
+      },
+    },
     onUpdate: ({ editor }) => {
       const html = editor.getHTML();
+      lastEmittedHtml.current = html;
       onChange(html);
       setHtmlContent(html);
 
@@ -171,11 +184,32 @@ export default function TiptapEditor({
     },
   });
 
+  // 외부에서 본문이 바뀐 경우에만 setContent (타이핑 중 커서 점프 방지)
   useEffect(() => {
-    if (editor && content !== editor.getHTML()) {
-      editor.commands.setContent(content);
+    if (!editor) return;
+    if (content === lastEmittedHtml.current) return;
+    if (content === editor.getHTML()) {
+      lastEmittedHtml.current = content;
+      return;
     }
+    editor.commands.setContent(content, { emitUpdate: false });
+    lastEmittedHtml.current = content;
+    setHtmlContent(content);
   }, [content, editor]);
+
+  useEffect(() => {
+    if (!focusMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFocusMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [focusMode]);
 
   const runInlineAssist = useCallback(
     async (action: InlineAssistAction) => {
@@ -592,9 +626,20 @@ export default function TiptapEditor({
   };
 
   return (
-    <div className="border rounded-2xl overflow-hidden bg-white shadow-sm">
+    <div
+      className={
+        focusMode
+          ? 'fixed inset-0 z-[200] flex flex-col bg-background'
+          : 'border rounded-2xl overflow-hidden bg-white shadow-sm flex flex-col'
+      }
+    >
       {/* 슬림 상단바 — 본문 우선 */}
-      <div className="sticky top-0 z-10 px-3 md:px-4 py-2 border-b bg-white/95 backdrop-blur flex flex-wrap items-center gap-1">
+      <div className="sticky top-0 z-10 shrink-0 px-3 md:px-4 py-2 border-b bg-white/95 backdrop-blur flex flex-wrap items-center gap-1">
+        {focusMode && (
+          <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+            집중 작성
+          </span>
+        )}
         <button
           type="button"
           onClick={openSlashMenu}
@@ -655,8 +700,22 @@ export default function TiptapEditor({
           <span>{stats.chars.toLocaleString()}자</span>
           <span className="opacity-40">·</span>
           <span>H2 {stats.h2}</span>
-          <span className="opacity-40 hidden sm:inline">·</span>
-          <span className="hidden sm:inline opacity-70">`/` 블록</span>
+          <button
+            type="button"
+            onClick={() => {
+              setFocusMode((v) => !v);
+              requestAnimationFrame(() => editor.chain().focus().run());
+            }}
+            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[10px] font-black transition-colors ${
+              focusMode
+                ? 'bg-foreground text-background border-foreground'
+                : 'hover:bg-muted text-muted-foreground hover:text-foreground'
+            }`}
+            title={focusMode ? '집중 모드 종료 (Esc)' : '전체화면 집중 작성'}
+          >
+            {focusMode ? <X className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{focusMode ? '종료' : '전체화면'}</span>
+          </button>
         </div>
       </div>
 
@@ -702,7 +761,7 @@ export default function TiptapEditor({
         </div>
       )}
 
-      <div className="relative">
+      <div className={`relative ${focusMode ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
         {slashOpen && filteredSlash.length > 0 && (
           <div className="absolute left-6 md:left-12 top-4 z-30 w-[min(100%-2rem,320px)] rounded-2xl border bg-white shadow-2xl overflow-hidden">
             <div className="px-3 py-2 border-b text-[9px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
@@ -833,16 +892,32 @@ export default function TiptapEditor({
             </div>
           </BubbleMenu>
         )}
-        <div className="px-5 md:px-10 py-8 md:py-12 min-h-[560px] prose prose-lg prose-zinc max-w-none min-w-0 overflow-x-hidden focus:outline-none [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full">
-          <EditorContent editor={editor} className="min-h-[480px] outline-none" />
+        <div
+          className={`px-5 md:px-12 lg:px-24 py-8 md:py-14 min-w-0 overflow-x-hidden cursor-text focus:outline-none [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full ${
+            focusMode ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-[min(70vh,720px)]'
+          }`}
+          onMouseDown={(e) => {
+            const target = e.target as HTMLElement;
+            if (target.closest('.ProseMirror') || target.closest('button') || target.closest('input') || target.closest('textarea')) {
+              return;
+            }
+            e.preventDefault();
+            editor.chain().focus('end').run();
+          }}
+        >
+          <div className="mx-auto max-w-3xl">
+            <EditorContent editor={editor} className="outline-none tiptap-surface" />
+          </div>
         </div>
       </div>
 
-      <div className="px-4 py-2 border-t bg-muted/30 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-muted-foreground">
+      <div className="shrink-0 px-4 py-2 border-t bg-muted/30 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-muted-foreground">
         <span>약 {stats.readingMinutes}분 읽기</span>
         {stats.selected > 0 ? <span className="text-primary">선택 {stats.selected}자</span> : null}
         {stats.imagesMissingAlt > 0 ? <span className="text-amber-600">alt 없음 {stats.imagesMissingAlt}</span> : null}
-        <span className="ml-auto opacity-70">텍스트 선택 → 서식 · `/` → 블록</span>
+        <span className="ml-auto opacity-70">
+          {focusMode ? 'Esc로 종료 · ' : ''}텍스트 선택 → 서식 · `/` → 블록
+        </span>
       </div>
 
       <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />

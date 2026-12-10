@@ -81,4 +81,20 @@ article video {
 .ProseMirror {
   overflow-wrap: anywhere;
   word-break: break-word;
+  min-height: 60vh;
+  outline: none;
+  caret-color: #18181b;
+}
+
+.ProseMirror p {
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+.tiptap-surface .ProseMirror {
+  min-height: 60vh;
+}
+
+.ProseMirror-focused {
+  outline: none;
 }

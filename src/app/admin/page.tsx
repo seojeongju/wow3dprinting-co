@@ -1113,10 +1113,10 @@ export default function AdminPage() {
               본문 *
             </label>
             <p className="text-[10px] text-muted-foreground hidden sm:block">
-              `/` 삽입 · 텍스트 선택 시 서식 · PDF는 우측「자료」
+              에디터「전체화면」으로 집중 작성 · `/` 삽입 · PDF는「자료」
             </p>
           </div>
-          <Suspense fallback={<div className="h-[560px] w-full bg-muted animate-pulse rounded-2xl" />}>
+          <Suspense fallback={<div className="h-[70vh] w-full bg-muted animate-pulse rounded-2xl" />}>
             <TiptapEditor
               content={formData.content}
               onChange={handleEditorChange}
