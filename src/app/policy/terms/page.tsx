@@ -1,4 +1,12 @@
+import type { Metadata } from 'next';
+
 export const runtime = 'edge';
+
+export const metadata: Metadata = {
+  title: '이용약관',
+  description: '3D프린팅타임즈 서비스 이용약관입니다.',
+  alternates: { canonical: '/policy/terms' },
+};
 
 export default function TermsOfServicePage() {
   const lastUpdated = "2026년 4월 1일";
@@ -6,11 +14,11 @@ export default function TermsOfServicePage() {
   return (
     <div className="container mx-auto px-4 py-20 md:px-6 max-w-4xl min-h-screen">
       <header className="mb-16 border-b pb-10">
-        <h1 className="text-4xl font-black tracking-tighter mb-4 italic">서비스 이용약관</h1>
+        <h1 className="text-4xl font-black tracking-tighter mb-4">서비스 이용약관</h1>
         <p className="text-sm text-muted-foreground font-medium">최종 수정일: {lastUpdated}</p>
       </header>
 
-      <div className="prose prose-lg dark:prose-invert max-w-none text-muted-foreground leading-relaxed space-y-12">
+      <div className="prose prose-lg max-w-none text-muted-foreground leading-relaxed space-y-12">
         <section>
           <h2 className="text-xl font-bold text-foreground mb-4 border-l-4 border-primary pl-4">제1조 (목적)</h2>
           <p>

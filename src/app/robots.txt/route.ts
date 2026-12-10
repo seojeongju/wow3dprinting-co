@@ -16,6 +16,7 @@ Disallow: /admin/
 Disallow: /api/admin/
 Disallow: /api/setup
 Disallow: /api/categories
+Disallow: /search
 
 User-agent: Yeti
 Allow: /

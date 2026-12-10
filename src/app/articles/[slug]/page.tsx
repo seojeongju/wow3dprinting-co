@@ -10,6 +10,7 @@ import ArticleView from "@/components/ArticleView";
 import { stripHtmlAndMarkdown } from "@/lib/text-utils";
 import { normalizeKeywords } from "@/lib/content-format";
 import { resolveByline } from "@/lib/byline";
+import { getRelatedArticles } from "@/lib/articles";
 import {
   buildArticleUrl,
   buildBreadcrumbJsonLd,
@@ -211,6 +212,13 @@ export default async function ArticlePage({
   }
 
   const { article, category } = data;
+  // 관련 기사는 독자용 뷰에서만 쓰고, 실패해도 본문은 그대로 보여 준다
+  const related = isAdmin
+    ? []
+    : await getRelatedArticles(siteId, article).catch((error) => {
+        console.error("Related articles fetch failed:", error);
+        return [];
+      });
   const articleUrl = buildArticleUrl(baseUrl, article.slug);
   const cleanDescription =
     (article.excerpt && article.excerpt.trim()) ||
@@ -293,6 +301,8 @@ export default async function ArticlePage({
           category={category}
           byline={byline}
           siteTitle={siteTitle}
+          articleUrl={articleUrl}
+          related={related}
         />
       ) : (
         <ArticleEditor article={article} category={category} isAdmin={isAdmin} />

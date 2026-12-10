@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { articles, categories } from "@/lib/db/schema";
 import { and, desc, eq, or } from "drizzle-orm";
+import { getNavCategories } from "@/lib/nav";
 import {
   buildArticleUrl,
   buildCategoryUrl,
@@ -52,7 +53,8 @@ export async function GET(request: Request) {
       .orderBy(desc(articles.publishedAt))
       .all();
 
-    const allCategories = await db.select().from(categories).all();
+    // 기사가 없는 카테고리는 빈 페이지라 사이트맵에서 뺀다
+    const allCategories = await getNavCategories(siteId);
 
     for (const article of siteArticles) {
       if (!isIndexableSlug(article.slug)) continue;
@@ -107,6 +109,15 @@ export async function GET(request: Request) {
     <lastmod>${nowIso}</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.6</priority>
+  </url>`;
+    }
+
+    for (const path of ["/about", "/policy/editorial", "/policy/terms", "/policy/privacy"]) {
+      sitemapEntries += `
+  <url>
+    <loc>${escapeXml(`${baseUrl}${path}`)}</loc>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
   </url>`;
     }
   } catch (error) {

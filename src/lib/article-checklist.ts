@@ -175,6 +175,47 @@ export function buildArticleChecklist(input: {
     });
   }
 
+  // 이미지 alt / 캡션 (멀티모달·접근성)
+  const imgTags = looksLikeHtml(content) ? content.match(/<img\b[^>]*>/gi) || [] : [];
+  if (imgTags.length > 0) {
+    const missingAlt = imgTags.filter((tag) => {
+      const m = tag.match(/\balt\s*=\s*("([^"]*)"|'([^']*)')/i);
+      const alt = m ? (m[2] ?? m[3] ?? '') : '';
+      return !alt.trim();
+    }).length;
+    const captions = (content.match(/<figcaption\b[^>]*>[\s\S]*?<\/figcaption>/gi) || []).length;
+    if (missingAlt > 0) {
+      items.push({
+        id: 'img-alt',
+        label: '이미지 alt',
+        severity: 'warn',
+        detail: `${imgTags.length}장 중 alt 없음 ${missingAlt}장 — SEO·접근성에 불리합니다.`,
+      });
+    } else {
+      items.push({
+        id: 'img-alt',
+        label: '이미지 alt',
+        severity: 'ok',
+        detail: `${imgTags.length}장 모두 alt 있음`,
+      });
+    }
+    if (captions === 0 && imgTags.length >= 2) {
+      items.push({
+        id: 'img-caption',
+        label: '이미지 캡션',
+        severity: 'warn',
+        detail: '증거·도표 이미지에는 figure 캡션을 권장합니다.',
+      });
+    } else if (captions > 0) {
+      items.push({
+        id: 'img-caption',
+        label: '이미지 캡션',
+        severity: 'ok',
+        detail: `figcaption ${captions}개`,
+      });
+    }
+  }
+
   // 숫자 과다 (환각 힌트)
   const numberHits = (plain.match(/\d[\d,.]*\s*(%|억|만|개|대|원|달러|mm|cm)?/g) || []).length;
   if (numberHits > 12) {

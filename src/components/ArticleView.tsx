@@ -2,6 +2,8 @@ import Link from 'next/link';
 import ServerMarkdown from '@/components/ServerMarkdown';
 import { toValidDate } from '@/lib/seo';
 import type { Byline } from '@/lib/byline';
+import type { Article, Category } from '@/lib/db/schema';
+import NewsCard from '@/components/NewsCard';
 
 import InteractiveArticleImage from '@/components/InteractiveArticleImage';
 
@@ -17,6 +19,9 @@ interface ArticleViewProps {
   category?: { name: string; slug?: string } | null;
   byline: Byline;
   siteTitle: string;
+  /** 공유 링크에 쓰는 기사 절대 주소 */
+  articleUrl: string;
+  related?: Array<{ article: Article; category: Category | null }>;
 }
 
 function resolveImageSrc(key?: string | null) {
@@ -47,7 +52,7 @@ function formatKst(date: Date) {
  * 검색엔진/AI 크롤러용 서버 렌더 기사 뷰.
  * 클라이언트 에디터와 분리해 SSR 실패·noindex를 방지합니다.
  */
-export default function ArticleView({ article, category, byline, siteTitle }: ArticleViewProps) {
+export default function ArticleView({ article, category, byline, siteTitle, articleUrl, related = [] }: ArticleViewProps) {
   const published = toValidDate(article.publishedAt);
   const updated = toValidDate(article.updatedAt);
   const showUpdated =
@@ -55,6 +60,17 @@ export default function ArticleView({ article, category, byline, siteTitle }: Ar
 
   const imageSrc = resolveImageSrc(article.thumbnailKey);
   const categoryHref = category?.slug ? `/category/${category.slug}` : null;
+  const reporterHref = byline.isPerson
+    ? `/reporter/${encodeURIComponent(byline.name.replace(/\s?기자$/, ''))}`
+    : null;
+
+  const shareUrl = encodeURIComponent(articleUrl);
+  const shareTitle = encodeURIComponent(article.title);
+  const shareLinks = [
+    { label: '페이스북', href: `https://www.facebook.com/sharer/sharer.php?u=${shareUrl}` },
+    { label: 'X', href: `https://twitter.com/intent/tweet?url=${shareUrl}&text=${shareTitle}` },
+    { label: '네이버', href: `https://share.naver.com/web/shareView?url=${shareUrl}&title=${shareTitle}` },
+  ];
 
   return (
     <article className="container mx-auto px-4 md:px-6 py-10 md:py-16 max-w-3xl">
@@ -92,7 +108,13 @@ export default function ArticleView({ article, category, byline, siteTitle }: Ar
         </h1>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y py-4 text-sm text-muted-foreground">
-          <span className="font-bold text-foreground">{byline.name}</span>
+          {reporterHref ? (
+            <Link href={reporterHref} rel="author" className="font-bold text-foreground hover:underline">
+              {byline.name}
+            </Link>
+          ) : (
+            <span className="font-bold text-foreground">{byline.name}</span>
+          )}
           {published ? (
             <span>
               입력 <time dateTime={published.toISOString()}>{formatKst(published)}</time>
@@ -119,8 +141,35 @@ export default function ArticleView({ article, category, byline, siteTitle }: Ar
       <ServerMarkdown content={article.content || ''} />
 
       <footer className="mt-16 border-t pt-6 text-sm text-muted-foreground">
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <span className="mr-1 font-bold text-foreground">공유</span>
+          {shareLinks.map((link) => (
+            <a
+              key={link.label}
+              href={link.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border px-3.5 py-1.5 font-bold text-foreground hover:bg-muted transition-colors"
+            >
+              {link.label}
+            </a>
+          ))}
+        </div>
         <p>저작권자 © {siteTitle}. 무단 전재 및 재배포를 금합니다.</p>
       </footer>
+
+      {related.length > 0 ? (
+        <aside aria-labelledby="related-articles-heading" className="mt-14">
+          <h2 id="related-articles-heading" className="mb-2 border-b border-foreground pb-3 text-lg font-bold">
+            관련 기사
+          </h2>
+          <div className="flex flex-col">
+            {related.map((item) => (
+              <NewsCard key={item.article.id} article={{ ...item.article, category: item.category }} horizontal />
+            ))}
+          </div>
+        </aside>
+      ) : null}
     </article>
   );
 }

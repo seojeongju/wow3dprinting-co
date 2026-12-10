@@ -24,7 +24,7 @@ export default function Pagination({ currentPage, totalPages, baseUrl = '/' }: P
   const pages = getPageNumbers();
 
   return (
-    <nav className="flex items-center gap-1 sm:gap-2">
+    <nav aria-label="페이지 이동" className="flex items-center gap-1 sm:gap-2">
       {/* 이전 페이지 버튼 */}
       <Link
         href={currentPage > 1 ? `${baseUrl}?page=${currentPage - 1}` : '#'}
@@ -34,6 +34,7 @@ export default function Pagination({ currentPage, totalPages, baseUrl = '/' }: P
             : 'opacity-20 cursor-not-allowed pointer-events-none'
         }`}
         aria-disabled={currentPage <= 1}
+        aria-label="이전 페이지"
       >
         <ChevronLeft className="w-5 h-5" />
       </Link>
@@ -55,6 +56,7 @@ export default function Pagination({ currentPage, totalPages, baseUrl = '/' }: P
         <Link
           key={page}
           href={`${baseUrl}?page=${page}`}
+          aria-current={currentPage === page ? 'page' : undefined}
           className={`w-10 h-10 flex items-center justify-center rounded-xl border transition-all text-xs font-bold ${
             currentPage === page
               ? 'bg-primary border-primary text-primary-foreground shadow-lg shadow-primary/20 scale-110 z-10'
@@ -86,6 +88,7 @@ export default function Pagination({ currentPage, totalPages, baseUrl = '/' }: P
             : 'opacity-20 cursor-not-allowed pointer-events-none'
         }`}
         aria-disabled={currentPage >= totalPages}
+        aria-label="다음 페이지"
       >
         <ChevronRight className="w-5 h-5" />
       </Link>

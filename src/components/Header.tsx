@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Menu, PlusCircle } from 'lucide-react';
+import { Menu, PlusCircle, Search } from 'lucide-react';
 import { getSessionUser } from '@/lib/auth_edge';
 import { getDb } from '@/lib/db';
 import { articles } from '@/lib/db/schema';
@@ -101,6 +101,24 @@ export default async function Header() {
           </div>
 
           <div className="flex items-center gap-3">
+            <form action="/search" method="get" role="search" className="hidden md:flex items-center h-10 rounded-xl border bg-background focus-within:border-foreground transition-colors">
+              <label htmlFor="header-search" className="sr-only">기사 검색</label>
+              <input
+                id="header-search"
+                type="search"
+                name="q"
+                maxLength={60}
+                placeholder="기사 검색"
+                className="h-full w-32 xl:w-44 min-w-0 bg-transparent pl-3.5 text-sm outline-none"
+              />
+              <button type="submit" aria-label="검색" className="flex h-full w-10 items-center justify-center text-muted-foreground hover:text-foreground">
+                <Search className="w-4 h-4" />
+              </button>
+            </form>
+            <Link href="/search" aria-label="기사 검색" className="md:hidden p-2.5 hover:bg-muted rounded-xl transition-colors">
+              <Search className="w-6 h-6" />
+            </Link>
+
             {isAdmin && (
               <Link href="/admin" className="hidden sm:flex items-center gap-2 text-sm font-bold text-foreground bg-primary/10 px-4 py-2 rounded-xl border border-primary/20 hover:bg-primary/20 transition-colors">
                 <PlusCircle className="w-4 h-4" />

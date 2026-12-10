@@ -4,10 +4,11 @@ import LogoutButton from './LogoutButton';
 import { headers } from 'next/headers';
 import { getSiteContext } from '@/lib/seo';
 import { getNavCategories } from '@/lib/nav';
+import { getSiteInfo } from '@/lib/site-info';
 
 export default async function Footer() {
   const headersList = await headers();
-  const { isWow3d, siteId } = getSiteContext(headersList.get('host') || '');
+  const { siteId } = getSiteContext(headersList.get('host') || '');
 
   const [user, navCategories] = await Promise.all([
     getSessionUser(),
@@ -15,34 +16,7 @@ export default async function Footer() {
   ]);
   const isAdmin = user?.role === 'admin' || user?.role === 'editor';
 
-  // 사이트별 발행 정보 (신문법상 인터넷신문 필수 게재사항)
-  const siteInfo = isWow3d
-    ? {
-        name: '와우3D프린팅타임즈',
-        desc: '와우3D프린팅타임즈는 3D 프린팅 기술, 적층 제조 혁신, 미래 제조업의 흐름을 독자들에게 빠르고 정확하게 전달합니다.',
-        address: '경북 구미시 산호대로 253 구미첨단의료기술타워 606호',
-        regNumber: '경북,아00661',
-        publisher: '김순희',
-        youthManager: '김순희',
-        regDate: '2021년 12월 15일',
-        phone: '(+82) 54-464-3137',
-        email: 'wow3d16@naver.com',
-        copyright: '© 2021-2026 와우3D프린팅타임즈',
-        primaryColor: '#FF5D00',
-      }
-    : {
-        name: '3D프린팅타임즈',
-        desc: '3D프린팅타임즈는 적층 제조, 인공지능, 로봇 자동화의 흐름을 독자들에게 빠르고 정확하게 전달합니다. 복잡한 기술을 알기 쉽게 풀어냅니다.',
-        address: '서울특별시 마포구 독막로93, 4층',
-        regNumber: '서울, 아03616',
-        publisher: '김순희',
-        youthManager: '김순희',
-        regDate: '2015년 3월 05일',
-        phone: '(+82) 2-3144-3137',
-        email: '3dcookiehd@naver.com',
-        copyright: '© 2015-2026 3D프린팅타임즈',
-        primaryColor: '#00D1FF',
-      };
+  const siteInfo = getSiteInfo(siteId);
 
   const linkClass = 'text-[#495057] hover:text-[#212529] hover:underline transition-colors';
 
@@ -74,9 +48,12 @@ export default async function Footer() {
           <nav aria-label="정책 및 문의" className="flex flex-col gap-4">
             <h2 className="text-sm font-bold text-[#212529]">정책 · 문의</h2>
             <ul className="flex flex-col gap-2.5 text-sm">
+              <li><Link href="/about" className={linkClass}>매체 소개</Link></li>
+              <li><Link href="/policy/editorial" className={linkClass}>편집원칙 · 정정보도</Link></li>
               <li><Link href="/policy/privacy" className={linkClass}>개인정보처리방침</Link></li>
               <li><Link href="/policy/terms" className={linkClass}>이용약관</Link></li>
               <li><a href={`mailto:${siteInfo.email}`} className={linkClass}>기사제보 · 광고문의</a></li>
+              <li><a href="/rss.xml" className={linkClass}>RSS</a></li>
             </ul>
           </nav>
         </div>

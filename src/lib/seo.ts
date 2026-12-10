@@ -57,6 +57,10 @@ export function buildCategoryUrl(baseUrl: string, slug: string, page?: number) {
   return url.toString();
 }
 
+export function buildReporterUrl(baseUrl: string, name: string) {
+  return new URL(`/reporter/${encodeURIComponent(name)}`, baseUrl).toString();
+}
+
 export function resolveAssetUrl(baseUrl: string, rawUrl?: string | null) {
   if (!rawUrl) return null;
 
@@ -108,7 +112,7 @@ export function buildOrganizationJsonLd(opts: {
       "@type": "ImageObject",
       url: opts.logoUrl,
     },
-    publishingPrinciples: `${opts.baseUrl}/policy/terms`,
+    publishingPrinciples: `${opts.baseUrl}/policy/editorial`,
     sameAs: [
       "https://wow3dprinting.co.kr",
       "https://wow3dprinting.com",
@@ -128,6 +132,30 @@ export function buildWebsiteJsonLd(opts: {
     url: opts.baseUrl,
     description: opts.description,
     inLanguage: "ko-KR",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: `${opts.baseUrl}/search?q={search_term_string}`,
+      },
+      "query-input": "required name=search_term_string",
+    },
+  };
+}
+
+/** 홈·목록 페이지용 기사 목록 (ItemList) */
+export function buildItemListJsonLd(
+  items: Array<{ name: string; url: string }>,
+) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: item.name,
+      url: item.url,
+    })),
   };
 }
 
@@ -190,6 +218,7 @@ export function buildNewsArticleJsonLd(opts: {
       ? {
           "@type": "Person",
           name: opts.authorName,
+          url: buildReporterUrl(opts.baseUrl, opts.authorName),
           jobTitle: "기자",
           worksFor: {
             "@type": "NewsMediaOrganization",

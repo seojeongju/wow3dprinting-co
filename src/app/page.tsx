@@ -5,7 +5,7 @@ import { headers } from 'next/headers';
 import NewsCard from '@/components/NewsCard';
 import Pagination from '@/components/Pagination';
 import Wow3dHomePage from '@/components/Wow3dHomePage';
-import { getSiteContext } from '@/lib/seo';
+import { buildArticleUrl, buildItemListJsonLd, getSiteContext, serializeJsonLd } from '@/lib/seo';
 
 export const runtime = 'edge';
 
@@ -31,7 +31,10 @@ export async function generateMetadata({
   return {
     title,
     description: siteDescription,
-    alternates: { canonical },
+    alternates: {
+      canonical,
+      types: { 'application/rss+xml': `${baseUrl}/rss.xml` },
+    },
     openGraph: {
       title,
       description: siteDescription,
@@ -143,13 +146,26 @@ export default async function Home({
   }
 
   // === 3D프린팅타임즈 (wow3dprinting.co.kr) 렌더링 ===
+  const { baseUrl } = getSiteContext(host);
   const [heroArticle, ...remainingArticles] = latestData;
   const sideArticles = remainingArticles.slice(0, 3);
   const gridArticles = remainingArticles.slice(3);
+  const itemListJsonLd = buildItemListJsonLd(
+    latestData.map((item) => ({
+      name: item.article.title,
+      url: buildArticleUrl(baseUrl, item.article.slug),
+    })),
+  );
 
   return (
     <div className="container mx-auto px-4 py-10 md:px-6 md:py-12 min-h-screen">
       <h1 className="sr-only">3D프린팅타임즈 — 3D 프린팅 · AI · 로보틱스 전문 뉴스</h1>
+      {latestData.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(itemListJsonLd) }}
+        />
+      )}
 
       {dbError && (
         <div role="alert" className="mb-8 p-5 bg-destructive/5 border border-destructive/20 text-destructive rounded-2xl">

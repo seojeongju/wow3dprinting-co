@@ -27,6 +27,7 @@ export async function GET(request: Request) {
         title: articles.title,
         slug: articles.slug,
         content: articles.content,
+        excerpt: articles.excerpt,
       })
       .from(articles)
       .where(
@@ -45,7 +46,8 @@ export async function GET(request: Request) {
     recentLines = rows
       .filter((row) => isIndexableSlug(row.slug))
       .map((row) => {
-        const summary = stripText(row.content || "").slice(0, 120);
+        const summary =
+          row.excerpt?.trim() || stripText(row.content || "").slice(0, 120);
         return `- [${row.title}](${buildArticleUrl(baseUrl, row.slug)}): ${summary}`;
       })
       .join("\n");
@@ -61,6 +63,8 @@ export async function GET(request: Request) {
 
 ## 주요 페이지
 - [홈](${baseUrl}/): 최신 기사 피드
+- [기사 검색](${baseUrl}/search)
+- [RSS 피드](${baseUrl}/rss.xml)
 - [사이트맵](${baseUrl}/sitemap.xml)
 - [robots](${baseUrl}/robots.txt)
 
@@ -68,6 +72,8 @@ export async function GET(request: Request) {
 ${recentLines || "- (기사 목록을 불러오지 못했습니다)"}
 
 ## 연락/정책
+- [매체 소개](${baseUrl}/about)
+- [편집원칙 · 정정보도](${baseUrl}/policy/editorial)
 - [이용약관](${baseUrl}/policy/terms)
 - [개인정보처리방침](${baseUrl}/policy/privacy)
 `;

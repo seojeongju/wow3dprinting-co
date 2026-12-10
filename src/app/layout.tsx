@@ -108,6 +108,7 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     alternates: {
       canonical: baseUrl,
+      types: { "application/rss+xml": `${baseUrl}/rss.xml` },
       languages: {
         "ko-KR": baseUrl,
         ko: alternateBaseUrl,

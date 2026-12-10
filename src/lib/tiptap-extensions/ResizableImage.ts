@@ -44,9 +44,18 @@ export const ResizableImage = Image.extend({
           const img =
             element.tagName === 'FIGURE' ? element.querySelector('img') : element;
           if (!img) return null;
-          return img.getAttribute('width') || (img as HTMLElement).style?.width || null;
+          return (
+            img.getAttribute('data-width') ||
+            img.getAttribute('width') ||
+            (img as HTMLElement).style?.width ||
+            null
+          );
         },
-        renderHTML: () => ({}),
+        // getHTML 시 node.renderHTML에서 쓰도록 속성으로 넘긴다
+        renderHTML: (attributes: { width?: string | null }) => {
+          if (!attributes.width) return {};
+          return { 'data-width': attributes.width };
+        },
       },
       caption: {
         default: null,
@@ -56,7 +65,10 @@ export const ResizableImage = Image.extend({
           }
           return element.getAttribute('data-caption');
         },
-        renderHTML: () => ({}),
+        renderHTML: (attributes: { caption?: string | null }) => {
+          if (!attributes.caption) return {};
+          return { 'data-caption': attributes.caption };
+        },
       },
       src: {
         default: null,
@@ -85,14 +97,32 @@ export const ResizableImage = Image.extend({
     ];
   },
 
-  renderHTML({ HTMLAttributes }) {
-    const { caption, width, alt, title, src, ...rest } = HTMLAttributes as Record<
-      string,
-      string | null | undefined
-    >;
-    const style = width ? `width: ${width}; height: auto; max-width: 100%;` : 'max-width: 100%; height: auto;';
+  renderHTML({ node, HTMLAttributes }) {
+    const attrs = node.attrs as {
+      src?: string | null;
+      alt?: string | null;
+      title?: string | null;
+      width?: string | null;
+      caption?: string | null;
+    };
+    const width = attrs.width || (HTMLAttributes['data-width'] as string | undefined) || null;
+    const caption =
+      attrs.caption || (HTMLAttributes['data-caption'] as string | undefined) || null;
+    const style = width
+      ? `width: ${width}; height: auto; max-width: 100%;`
+      : 'max-width: 100%; height: auto;';
+
+    const {
+      'data-caption': _dc,
+      'data-width': _dw,
+      alt: _a,
+      title: _t,
+      src: _s,
+      ...rest
+    } = HTMLAttributes as Record<string, string | null | undefined>;
+
     const imgAttrs: Record<string, string> = {
-      src: src || '',
+      src: attrs.src || '',
       style,
       class:
         'max-w-full w-auto h-auto rounded-[2.5rem] shadow-2xl mx-auto border-8 border-white ring-1 ring-black/5',
@@ -101,8 +131,9 @@ export const ResizableImage = Image.extend({
         Object.entries(rest).filter(([, v]) => v != null && v !== ''),
       ),
     };
-    if (alt) imgAttrs.alt = alt;
-    if (title) imgAttrs.title = title;
+    if (attrs.alt) imgAttrs.alt = attrs.alt;
+    if (attrs.title) imgAttrs.title = attrs.title;
+    if (width) imgAttrs['data-width'] = width;
 
     if (caption) {
       return [
