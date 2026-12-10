@@ -8,7 +8,7 @@ import type { SiteId } from '@/lib/seo';
 const BOT_UA = /bot|crawl|spider|slurp|yeti|daum|preview|fetch|monitor|headless|lighthouse|curl|wget|python|scrapy|httpclient/i;
 
 /** 많이 본 기사 집계 대상 기간 */
-const POPULAR_WINDOW_DAYS = 30;
+const POPULAR_WINDOW_DAYS = 90;
 
 /** 사람이 연 조회로 볼 수 있는 요청인지 (크롤러·프리페치 제외) */
 export function isCountableView(requestHeaders: Headers) {
