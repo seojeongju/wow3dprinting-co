@@ -13,6 +13,7 @@ import {
   getBlockingChecklistFailures,
 } from '@/lib/article-checklist';
 import { assertPublishPermission, parseArticleStatus } from '@/lib/article-status';
+import { notifyArticlePublished } from '@/lib/indexnow';
 
 export const runtime = 'edge';
 
@@ -173,6 +174,11 @@ export async function PATCH(
       .set(updateData)
       .where(eq(articles.id, articleId))
       .run();
+    notifyArticlePublished({
+      slug: body.slug ?? oldArticle.slug,
+      status: body.status !== undefined ? nextStatus : oldArticle.status,
+      targetSites: (updateData.targetSites as string | undefined) ?? oldArticle.targetSites,
+    });
 
     return NextResponse.json({ success: true, message: '기사가 수정되었습니다.' });
   } catch (error: unknown) {

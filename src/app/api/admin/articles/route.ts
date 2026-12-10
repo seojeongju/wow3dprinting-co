@@ -15,6 +15,7 @@ import {
   getBlockingChecklistFailures,
 } from '@/lib/article-checklist';
 import { assertPublishPermission, parseArticleStatus } from '@/lib/article-status';
+import { notifyArticlePublished } from '@/lib/indexnow';
 
 export const runtime = 'edge';
 
@@ -328,6 +329,7 @@ export async function PUT(req: Request) {
     }
 
     await db.update(articles).set(updateData).where(eq(articles.id, articleId)).run();
+    if (!autosave) notifyArticlePublished({ slug, status, targetSites });
 
     const message =
       status === 'pending_review'
@@ -444,6 +446,7 @@ export async function POST(req: Request) {
     };
 
     const result = await db.insert(articles).values(newArticle).returning().get();
+    notifyArticlePublished(result);
 
     return NextResponse.json({
       success: true,

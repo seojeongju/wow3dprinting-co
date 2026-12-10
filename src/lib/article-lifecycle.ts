@@ -1,6 +1,7 @@
 import { and, eq, lte, sql } from 'drizzle-orm';
 import type { getDb } from '@/lib/db';
 import { articleVersions, articles } from '@/lib/db/schema';
+import { notifyArticlePublished } from '@/lib/indexnow';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -12,7 +13,12 @@ const MAX_VERSIONS_PER_ARTICLE = 20;
  */
 export async function promoteDueScheduledArticles(db: Db, now = new Date()) {
   const due = await db
-    .select({ id: articles.id, scheduledAt: articles.scheduledAt })
+    .select({
+      id: articles.id,
+      scheduledAt: articles.scheduledAt,
+      slug: articles.slug,
+      targetSites: articles.targetSites,
+    })
     .from(articles)
     .where(
       and(
@@ -36,6 +42,7 @@ export async function promoteDueScheduledArticles(db: Db, now = new Date()) {
       })
       .where(eq(articles.id, row.id))
       .run();
+    notifyArticlePublished({ slug: row.slug, status: 'published', targetSites: row.targetSites });
     promoted += 1;
   }
   return { promoted };
