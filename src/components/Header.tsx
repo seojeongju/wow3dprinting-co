@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Menu, PlusCircle, Search } from 'lucide-react';
+import { Menu, PlusCircle, Search, UserCog } from 'lucide-react';
 import { getSessionUser } from '@/lib/auth_edge';
 import { getDb } from '@/lib/db';
 import { articles } from '@/lib/db/schema';
@@ -125,6 +125,11 @@ export default async function Header() {
                 기사 작성
               </Link>
             )}
+            {!isAdmin && (
+              <Link href="/admin/login" rel="nofollow" aria-label="관리자 로그인" title="관리자 로그인" className="p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl transition-colors">
+                <UserCog className="w-6 h-6" />
+              </Link>
+            )}
 
             {/* 모바일 메뉴 (JS 없이 동작) */}
             <details className="lg:hidden group">
@@ -140,13 +145,11 @@ export default async function Header() {
                       </Link>
                     </li>
                   ))}
-                  {isAdmin && (
-                    <li>
-                      <Link href="/admin" className="block py-3.5 text-base font-bold text-foreground">
-                        기사 작성
-                      </Link>
-                    </li>
-                  )}
+                  <li>
+                    <Link href={isAdmin ? '/admin' : '/admin/login'} rel="nofollow" className="block py-3.5 text-base font-bold text-foreground">
+                      {isAdmin ? '기사 작성' : '관리자 로그인'}
+                    </Link>
+                  </li>
                 </ul>
               </nav>
             </details>

@@ -4,7 +4,7 @@ import { getSessionUser } from '@/lib/auth_edge';
 import { getDb } from '@/lib/db';
 import { articles } from '@/lib/db/schema';
 import { and, desc, eq, or } from 'drizzle-orm';
-import { Search, Bell, Menu, Printer, Cpu, Zap } from 'lucide-react';
+import { Search, Bell, Menu, Printer, Cpu, Zap, UserCog } from 'lucide-react';
 
 async function getLatestTicker(siteId: 'times' | 'wow3d') {
   try {
@@ -123,6 +123,12 @@ export default async function Wow3dHeader() {
                 style={{ background: 'linear-gradient(135deg, #FF5D00, #EA580C)' }}>
                 <Printer className="w-4 h-4" />
                 NEW POST
+              </Link>
+            )}
+            {!isAdmin && (
+              <Link href="/admin/login" rel="nofollow" aria-label="관리자 로그인" title="관리자 로그인"
+                className="p-2.5 rounded-xl text-gray-400 hover:bg-gray-50 transition-all">
+                <UserCog className="w-5 h-5" />
               </Link>
             )}
 
