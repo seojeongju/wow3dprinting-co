@@ -18,16 +18,32 @@ import {
   Copy,
   Wand2,
   ClipboardPaste,
+  ListTree,
+  Check,
 } from 'lucide-react';
 
 type AssistAction = 'rewrite' | 'expand' | 'shorten' | 'titles' | 'lead' | 'bullets';
 
+type OutlineSection = {
+  heading: string;
+  points: string[];
+  questionStyle?: boolean;
+};
+
+type ArticleOutline = {
+  workingTitle: string;
+  angle: string;
+  leadPoints: string[];
+  sections: OutlineSection[];
+  headlineOptions: string[];
+};
+
 interface AiToolboxProps {
   adminPassword?: string;
   onApply: (data: {
-    title: string;
-    slug: string;
-    content: string;
+    title?: string;
+    slug?: string;
+    content?: string;
     excerpt?: string;
     keywords?: string;
   }) => void;
@@ -69,7 +85,27 @@ export default function AiToolbox({
   const [depthPreset, setDepthPreset] = useState<ArticleDepthPreset>('standard');
   const [tonePreset, setTonePreset] = useState<ArticleTonePreset>('breaking');
 
+  const [draftStep, setDraftStep] = useState<'collect' | 'outline' | 'done'>('collect');
+  const [isOutlining, setIsOutlining] = useState(false);
+  const [outline, setOutline] = useState<ArticleOutline | null>(null);
+  const [headlineOptions, setHeadlineOptions] = useState<string[]>([]);
+  const [cachedResearch, setCachedResearch] = useState('');
+
   const pwd = () => adminPassword || undefined;
+
+  const selectedResults = () =>
+    searchResults.filter((_, i) => selectedIndices.includes(i));
+
+  const commonDraftPayload = (researchContext?: string) => ({
+    prompt: keyword.trim(),
+    searchResults: selectedResults(),
+    researchContext: researchContext || cachedResearch || undefined,
+    password: pwd(),
+    lengthPreset,
+    ...(lengthPreset === 'custom' ? { lengthChars: lengthCustom } : {}),
+    depthPreset,
+    tonePreset,
+  });
 
   const handleSearch = async () => {
     if (!keyword.trim()) return;
@@ -147,11 +183,93 @@ export default function AiToolbox({
     }
   };
 
-  const runGenerate = async (filteredResults: typeof searchResults) => {
+  const runOutline = async (skipSearchConfirm = false) => {
+    if (!keyword.trim()) return;
+    const filtered = selectedResults();
+    if (!skipSearchConfirm && filtered.length === 0 && searchResults.length > 0) {
+      if (!confirm('선택된 참고 자료가 없습니다. 키워드만으로 아웃라인을 만들까요?')) return;
+    }
+    setIsOutlining(true);
+    setError('');
+    try {
+      const researchContext = await fetchResearchContext(filtered);
+      setCachedResearch(researchContext);
+      const res = await fetch('/api/admin/ai/outline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(commonDraftPayload(researchContext)),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        outline?: ArticleOutline;
+        message?: string;
+      };
+      if (!res.ok || !data.success || !data.outline) {
+        throw new Error(data.message || `아웃라인 실패 (${res.status})`);
+      }
+      setOutline(data.outline);
+      setHeadlineOptions(data.outline.headlineOptions || []);
+      setDraftStep('outline');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '아웃라인 생성 오류');
+    } finally {
+      setIsOutlining(false);
+    }
+  };
+
+  const runGenerateFromOutline = async () => {
+    if (!keyword.trim() || !outline) return;
+    setIsGenerating(true);
+    setError('');
+    try {
+      const res = await fetch('/api/admin/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...commonDraftPayload(cachedResearch),
+          outline,
+        }),
+      });
+      const data = (await res.json()) as {
+        success: boolean;
+        title?: string;
+        slug?: string;
+        content?: string;
+        excerpt?: string;
+        keywords?: string;
+        headlineOptions?: string[];
+        message?: string;
+      };
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || `생성 실패 (${res.status})`);
+      }
+      onApply({
+        title: data.title,
+        slug: data.slug,
+        content: data.content,
+        excerpt: data.excerpt,
+        keywords: data.keywords,
+      });
+      setHeadlineOptions(
+        Array.from(
+          new Set([...(data.headlineOptions || []), ...(outline.headlineOptions || [])]),
+        ).filter(Boolean),
+      );
+      setDraftStep('done');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '기사 생성 중 오류가 발생했습니다.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  /** 원클릭(아웃라인 생략) 초안 */
+  const runGenerateDirect = async (filteredResults: typeof searchResults) => {
     setIsGenerating(true);
     setError('');
     try {
       const researchContext = await fetchResearchContext(filteredResults);
+      setCachedResearch(researchContext);
       const res = await fetch('/api/admin/ai/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -173,19 +291,21 @@ export default function AiToolbox({
         content?: string;
         excerpt?: string;
         keywords?: string;
+        headlineOptions?: string[];
         message?: string;
       };
       if (!res.ok || !data.success) {
         throw new Error(data.message || `생성 실패 (${res.status})`);
       }
       onApply({
-        title: data.title ?? '',
-        slug: data.slug ?? '',
-        content: data.content ?? '',
+        title: data.title,
+        slug: data.slug,
+        content: data.content,
         excerpt: data.excerpt,
         keywords: data.keywords,
       });
-      alert('AI가 SEO 메타·본문 초안을 폼에 채웠습니다. 검토 후 등록하세요.');
+      setHeadlineOptions(data.headlineOptions || [data.title || ''].filter(Boolean));
+      setDraftStep('done');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '기사 생성 중 오류가 발생했습니다.');
     } finally {
@@ -202,23 +322,43 @@ export default function AiToolbox({
     setPanel('assist');
   };
 
-  const handleGenerate = async () => {
+  const handleGenerateDirect = async () => {
     if (!keyword.trim()) return;
-    const filteredResults = searchResults.filter((_, i) => selectedIndices.includes(i));
+    const filteredResults = selectedResults();
     if (filteredResults.length === 0 && searchResults.length > 0) {
       if (!confirm('선택된 참고 자료가 없습니다. 키워드만으로 초안을 작성할까요?')) return;
     }
-    await runGenerate(filteredResults);
+    await runGenerateDirect(filteredResults);
   };
 
-  /** 검색 없이 키워드만으로 초안 */
   const handleGenerateKeywordOnly = async () => {
     if (!keyword.trim()) {
       setError('먼저 키워드를 입력하세요.');
       return;
     }
-    if (!confirm('웹 검색 없이 키워드만으로 초안을 작성합니다. 계속할까요?')) return;
-    await runGenerate([]);
+    if (!confirm('웹 검색 없이 키워드만으로 바로 초안을 작성합니다. 계속할까요?')) return;
+    setSelectedIndices([]);
+    await runGenerateDirect([]);
+  };
+
+  const updateSectionHeading = (index: number, heading: string) => {
+    setOutline((prev) => {
+      if (!prev) return prev;
+      const sections = prev.sections.map((s, i) => (i === index ? { ...s, heading } : s));
+      return { ...prev, sections };
+    });
+  };
+
+  const updateSectionPoints = (index: number, text: string) => {
+    setOutline((prev) => {
+      if (!prev) return prev;
+      const points = text
+        .split('\n')
+        .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+        .filter(Boolean);
+      const sections = prev.sections.map((s, i) => (i === index ? { ...s, points } : s));
+      return { ...prev, sections };
+    });
   };
 
   const handleAssist = async () => {
@@ -320,9 +460,30 @@ export default function AiToolbox({
 
       {panel === 'draft' && (
         <div className="space-y-4">
+          <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider">
+            {(
+              [
+                ['collect', '1 자료'],
+                ['outline', '2 아웃라인'],
+                ['done', '3 본문'],
+              ] as const
+            ).map(([key, label], i) => (
+              <span
+                key={key}
+                className={`px-2 py-1 rounded-lg ${
+                  draftStep === key
+                    ? 'bg-primary text-primary-foreground'
+                    : draftStep === 'done' || (draftStep === 'outline' && i === 0)
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-muted text-muted-foreground'
+                }`}
+              >
+                {label}
+              </span>
+            ))}
+          </div>
           <p className="text-[10px] text-muted-foreground leading-relaxed">
-            제목은 제목 필드에, 본문은 리드(## 없음) 다음 <code className="text-foreground/80">## 소제목</code>+기사 내용 블록
-            순입니다. 분량 옵션에 따라 블록 개수·길이가 달라집니다.
+            권장: 자료 수집 → 아웃라인 승인 → 본문. 급하면「바로 초안」도 가능합니다.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl border bg-background/80">
             <label className="flex flex-col gap-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
@@ -408,10 +569,10 @@ export default function AiToolbox({
           <button
             type="button"
             onClick={handleGenerateKeywordOnly}
-            disabled={isGenerating || !keyword.trim()}
+            disabled={isGenerating || isOutlining || !keyword.trim()}
             className="w-full text-[10px] font-bold text-primary border border-dashed border-primary/40 rounded-xl py-2 hover:bg-primary/5 disabled:opacity-50"
           >
-            검색 없이 키워드만으로 초안 작성
+            검색 없이 바로 초안 작성
           </button>
 
           {searchResults.length > 0 && (
@@ -475,15 +636,133 @@ export default function AiToolbox({
             </p>
           )}
 
-          <button
-            type="button"
-            onClick={handleGenerate}
-            disabled={isGenerating || isResearching || !keyword.trim()}
-            className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-primary text-primary-foreground rounded-2xl font-black uppercase tracking-widest text-xs hover:shadow-xl transition-all active:scale-95 shadow-lg shadow-primary/20 disabled:opacity-50"
-          >
-            {isGenerating || isResearching ? <Loader2 className="w-5 h-5 animate-spin" /> : <ListPlus className="w-5 h-5" />}
-            {isResearching ? '원문 리서치 중…' : isGenerating ? '초안 작성 중…' : '원문 리서치 + 초안 작성'}
-          </button>
+          {draftStep !== 'outline' && (
+            <div className="grid gap-2">
+              <button
+                type="button"
+                onClick={() => void runOutline()}
+                disabled={isOutlining || isGenerating || isResearching || !keyword.trim()}
+                className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-primary text-primary-foreground rounded-2xl font-black uppercase tracking-widest text-xs hover:shadow-xl transition-all active:scale-95 shadow-lg shadow-primary/20 disabled:opacity-50"
+              >
+                {isOutlining || isResearching ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <ListTree className="w-5 h-5" />
+                )}
+                {isResearching
+                  ? '원문 리서치 중…'
+                  : isOutlining
+                    ? '아웃라인 작성 중…'
+                    : '1) 아웃라인 만들기'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleGenerateDirect()}
+                disabled={isGenerating || isOutlining || isResearching || !keyword.trim()}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl border text-[10px] font-bold text-muted-foreground hover:text-foreground hover:border-primary/40 disabled:opacity-50"
+              >
+                {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListPlus className="w-4 h-4" />}
+                아웃라인 없이 바로 초안
+              </button>
+            </div>
+          )}
+
+          {outline && draftStep === 'outline' && (
+            <div className="space-y-3 rounded-2xl border bg-white p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                  아웃라인 승인
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => void runOutline(true)}
+                  disabled={isOutlining}
+                  className="text-[9px] font-bold text-primary hover:underline"
+                >
+                  다시 생성
+                </button>
+              </div>
+              <label className="grid gap-1 text-[10px] font-bold text-muted-foreground">
+                작업 제목
+                <input
+                  value={outline.workingTitle}
+                  onChange={(e) =>
+                    setOutline((prev) => (prev ? { ...prev, workingTitle: e.target.value } : prev))
+                  }
+                  className="border rounded-xl px-3 py-2 text-xs font-bold text-foreground"
+                />
+              </label>
+              <label className="grid gap-1 text-[10px] font-bold text-muted-foreground">
+                기사 각도
+                <input
+                  value={outline.angle}
+                  onChange={(e) =>
+                    setOutline((prev) => (prev ? { ...prev, angle: e.target.value } : prev))
+                  }
+                  className="border rounded-xl px-3 py-2 text-xs text-foreground"
+                />
+              </label>
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {outline.sections.map((sec, i) => (
+                  <div key={i} className="rounded-xl border p-2.5 space-y-1.5">
+                    <input
+                      value={sec.heading}
+                      onChange={(e) => updateSectionHeading(i, e.target.value)}
+                      className="w-full text-xs font-bold border rounded-lg px-2 py-1.5"
+                      placeholder="소제목"
+                    />
+                    <textarea
+                      value={sec.points.join('\n')}
+                      onChange={(e) => updateSectionPoints(i, e.target.value)}
+                      rows={3}
+                      className="w-full text-[10px] border rounded-lg px-2 py-1.5 font-mono"
+                      placeholder="포인트 (줄바꿈)"
+                    />
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => void runGenerateFromOutline()}
+                disabled={isGenerating}
+                className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-primary text-primary-foreground rounded-2xl font-black text-xs disabled:opacity-50"
+              >
+                {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                2) 승인 · 본문 작성
+              </button>
+            </div>
+          )}
+
+          {draftStep === 'done' && headlineOptions.length > 0 && (
+            <div className="rounded-2xl border bg-white p-4 space-y-2">
+              <h4 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                헤드라인 A/B
+              </h4>
+              <p className="text-[10px] text-muted-foreground">클릭하면 제목 필드에 적용됩니다.</p>
+              <div className="space-y-1.5">
+                {headlineOptions.map((title, i) => (
+                  <button
+                    type="button"
+                    key={`${i}-${title}`}
+                    onClick={() => onApply({ title })}
+                    className="w-full text-left px-3 py-2 rounded-xl border text-[11px] font-bold hover:border-primary hover:bg-primary/5"
+                  >
+                    {String.fromCharCode(65 + i)}. {title}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftStep('collect');
+                  setOutline(null);
+                }}
+                className="w-full text-[9px] font-bold text-muted-foreground hover:text-foreground py-1"
+              >
+                새 초안 워크플로 시작
+              </button>
+            </div>
+          )}
         </div>
       )}
 

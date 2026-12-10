@@ -282,6 +282,143 @@ export async function generateArticleDraftWithFallback(
   throw new Error(lastError || 'AI 기사 생성에 실패했습니다.');
 }
 
+function parseJsonObject(text: string): Record<string, unknown> {
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('AI 응답이 올바른 JSON 객체가 아닙니다.');
+    return JSON.parse(m[0]) as Record<string, unknown>;
+  }
+}
+
+async function openaiStyleJsonObject(
+  url: string,
+  label: string,
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  userText: string,
+): Promise<Record<string, unknown>> {
+  const text = await postChatCompletions(url, apiKey, label, {
+    model,
+    temperature: 0.55,
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: `${systemInstruction}\n\n반드시 JSON 객체 한 덩어리만 출력하세요.` },
+      { role: 'user', content: userText },
+    ],
+  });
+  return parseJsonObject(text);
+}
+
+async function geminiJsonObject(
+  apiKey: string,
+  systemInstruction: string,
+  userText: string,
+): Promise<Record<string, unknown>> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: `${systemInstruction}\n\n반드시 JSON 객체만 출력하세요.` }] },
+      contents: [{ role: 'user', parts: [{ text: userText }] }],
+      generationConfig: {
+        temperature: 0.55,
+        responseMimeType: 'application/json',
+      },
+    }),
+  });
+  const raw = await res.text();
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    const e = new Error(`Gemini 응답 파싱 실패 (${res.status})`);
+    (e as Error & { status?: number }).status = res.status;
+    throw e;
+  }
+  if (!res.ok) {
+    const msg = (data as { error?: { message?: string } }).error?.message || raw.slice(0, 200);
+    const e = new Error(msg);
+    (e as Error & { status?: number }).status = res.status;
+    throw e;
+  }
+  const candidates = data.candidates as Array<{ content?: { parts?: Array<{ text?: string }> } }> | undefined;
+  const text = candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    const e = new Error('Gemini가 빈 응답을 반환했습니다.');
+    (e as Error & { status?: number }).status = res.status;
+    throw e;
+  }
+  return parseJsonObject(text);
+}
+
+/** 자유 JSON 객체 생성 (아웃라인 등) */
+export async function generateJsonObjectWithFallback(
+  env: Record<string, unknown>,
+  systemInstruction: string,
+  userText: string,
+): Promise<{ data: Record<string, unknown>; usedProvider: AiBackend }> {
+  const order = providerOrder(env);
+  if (order.length === 0) {
+    throw new Error(
+      'AI 키가 없습니다. GROQ_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY 중 하나를 설정하세요.',
+    );
+  }
+
+  const geminiKey = findEnvKey(env, 'GEMINI_API_KEY');
+  const openaiKey = findEnvKey(env, 'OPENAI_API_KEY');
+  const groqKey = findEnvKey(env, 'GROQ_API_KEY');
+  const openaiModel = findEnvKey(env, 'OPENAI_MODEL') || DEFAULT_OPENAI_MODEL;
+  const groqModel = findEnvKey(env, 'GROQ_MODEL') || DEFAULT_GROQ_MODEL;
+  let lastError = '';
+
+  for (const p of order) {
+    try {
+      if (p === 'groq' && groqKey) {
+        const data = await openaiStyleJsonObject(
+          GROQ_CHAT,
+          'Groq',
+          groqKey,
+          groqModel,
+          systemInstruction,
+          userText,
+        );
+        return { data, usedProvider: 'groq' };
+      }
+      if (p === 'gemini' && geminiKey) {
+        const data = await geminiJsonObject(geminiKey, systemInstruction, userText);
+        return { data, usedProvider: 'gemini' };
+      }
+      if (p === 'openai' && openaiKey) {
+        const data = await openaiStyleJsonObject(
+          OPENAI_CHAT,
+          'OpenAI',
+          openaiKey,
+          openaiModel,
+          systemInstruction,
+          userText,
+        );
+        return { data, usedProvider: 'openai' };
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const status = (e as Error & { status?: number }).status ?? 0;
+      lastError = msg;
+      const next = order[order.indexOf(p) + 1];
+      if (next && shouldTryFallback(msg, status)) {
+        console.warn(`[ai-providers] ${p} json failed (${status}), trying ${next}:`, msg.slice(0, 200));
+        continue;
+      }
+      throw e;
+    }
+  }
+
+  throw new Error(lastError || 'AI JSON 생성에 실패했습니다.');
+}
+
 async function geminiAssist(
   apiKey: string,
   instruction: string,

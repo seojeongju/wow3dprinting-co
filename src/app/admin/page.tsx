@@ -1121,12 +1121,21 @@ export default function AdminPage() {
                   setFormData((prev) => ({
                     ...prev,
                     title: data.title || prev.title,
-                    slug: data.slug || toSeoSlug(data.title) || prev.slug,
-                    content: ensureHtmlContent(data.content || ''),
-                    excerpt: data.excerpt || autoExcerptFromContent(data.content || '') || prev.excerpt,
+                    slug:
+                      data.slug ||
+                      (data.title ? toSeoSlug(data.title) : '') ||
+                      prev.slug,
+                    content: data.content
+                      ? ensureHtmlContent(data.content)
+                      : prev.content,
+                    excerpt:
+                      data.excerpt ||
+                      (data.content
+                        ? autoExcerptFromContent(data.content) || prev.excerpt
+                        : prev.excerpt),
                     seoKeywords: data.keywords || prev.seoKeywords,
                   }));
-                  setRightTab('check');
+                  if (data.content) setRightTab('check');
                 }}
                 onAppendContent={(text) => {
                   const chunk = ensureHtmlContent(text);

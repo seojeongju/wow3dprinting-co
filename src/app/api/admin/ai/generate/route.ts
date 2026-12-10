@@ -34,6 +34,14 @@ export async function POST(request: NextRequest) {
       depthPreset?: string;
       /** 톤 프리셋 (기본 breaking) */
       tonePreset?: string;
+      /** 승인된 아웃라인(다단계 초안) */
+      outline?: {
+        workingTitle?: string;
+        angle?: string;
+        leadPoints?: string[];
+        sections?: Array<{ heading?: string; points?: string[]; questionStyle?: boolean }>;
+        headlineOptions?: string[];
+      };
     };
 
     const auth = await assertAdminOrPassword(body.password);
@@ -94,6 +102,26 @@ export async function POST(request: NextRequest) {
 
     const researchContext = (body.researchContext || '').trim().slice(0, 14000);
 
+    const outline = body.outline;
+    const outlineBlock = outline
+      ? `
+[승인된 아웃라인 — 반드시 준수]
+작업 제목: ${outline.workingTitle || ''}
+각도: ${outline.angle || ''}
+리드 포인트: ${(outline.leadPoints || []).join(' / ')}
+섹션:
+${(outline.sections || [])
+  .map(
+    (s, i) =>
+      `${i + 1}. ## ${s.heading || ''}${s.questionStyle ? ' (질문형)' : ''}\n   - ${(s.points || []).join('\n   - ')}`,
+  )
+  .join('\n')}
+헤드라인 후보(참고): ${(outline.headlineOptions || []).join(' | ')}
+- title은 workingTitle 또는 headlineOptions 중 하나를 쓰되, 의미 왜곡 금지.
+- sections의 heading 순서를 유지하고, 각 points를 서술 문단으로 전개.
+`
+      : '';
+
     const systemInstruction = `당신은 3D 프린팅·제조·로봇 분야 전문 신문(기술면) 편집자이자 SEO·AEO·GEO 최적화 담당입니다.
 출력 JSON 키: title, slug, content, excerpt, keywords.
 
@@ -108,7 +136,7 @@ export async function POST(request: NextRequest) {
 - 말미에 참고 자료가 있으면 ## 참고 자료 아래에 마크다운 링크 2~5개(반드시 제공된 URL만).
 - 톤: 객관적 뉴스체. 없는 수치·인용·고유명사 생성 금지.
 - 원문 리서치가 있으면 사실·수치·고유명사는 원문에서만 인용하고 URL을 명시하세요.
-
+${outlineBlock}
 ${optionBlock}`;
 
     const userText = `주제/키워드: ${prompt}
@@ -119,7 +147,7 @@ ${searchContext || '(스니펫 없음)'}
 원문 리서치:
 ${researchContext || '(원문 fetch 없음 — 스니펫·주제만 사용)'}
 
-title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [이번 생성 옵션]을 우선 적용하세요.`;
+title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [이번 생성 옵션]${outline ? '과 승인 아웃라인' : ''}을 우선 적용하세요.`;
 
     const { title, slug, content, excerpt, keywords, usedProvider } =
       await generateArticleDraftWithFallback(env, systemInstruction, userText);
@@ -130,6 +158,18 @@ title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [�
       keywords: keywords || '',
       content: ensureHtmlContent(content || ''),
     });
+
+    const headlineOptions = Array.from(
+      new Set(
+        [
+          title,
+          ...(outline?.headlineOptions || []),
+          outline?.workingTitle || '',
+        ]
+          .map((t) => String(t || '').trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 6);
 
     return NextResponse.json({
       success: true,
@@ -142,7 +182,10 @@ title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [�
       checklist,
       checklistScore: checklistScore(checklist),
       tonePreset,
+      headlineOptions,
+      usedOutline: Boolean(outline),
     });
+
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '기사 생성 중 오류가 발생했습니다.';
     console.error('AI Generate Error:', error);
