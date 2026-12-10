@@ -76,7 +76,13 @@ export default async function Footer() {
             <p className="text-[13px] text-[#495057]">
               {siteInfo.copyright}. 모든 콘텐츠(기사·사진)의 무단 전재 및 재배포를 금합니다.
             </p>
-            {isAdmin ? <LogoutButton /> : null}
+            {isAdmin ? (
+              <LogoutButton />
+            ) : (
+              <Link href="/admin/login" rel="nofollow" className="text-[13px] text-[#868E96] hover:text-[#212529] hover:underline transition-colors">
+                관리자 로그인
+              </Link>
+            )}
           </div>
         </div>
       </div>
