@@ -24,6 +24,24 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     }
 
     const db = getDb();
+    const versionIdRaw = req.nextUrl.searchParams.get('versionId');
+    const versionId = versionIdRaw ? parseInt(versionIdRaw, 10) : NaN;
+
+    // 단건(본문 포함) — diff용
+    if (Number.isFinite(versionId)) {
+      const one = await db
+        .select()
+        .from(articleVersions)
+        .where(
+          and(eq(articleVersions.articleId, articleId), eq(articleVersions.id, versionId)),
+        )
+        .get();
+      if (!one) {
+        return NextResponse.json({ success: false, message: '버전 없음' }, { status: 404 });
+      }
+      return NextResponse.json({ success: true, version: one });
+    }
+
     const versions = await db
       .select({
         id: articleVersions.id,

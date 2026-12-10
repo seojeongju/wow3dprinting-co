@@ -1185,6 +1185,8 @@ export default function AdminPage() {
               <ArticleVersionsPanel
                 articleId={editingId}
                 adminPassword={formData.password}
+                currentContent={formData.content}
+                currentTitle={formData.title}
                 onRestored={(article) => {
                   setFormData((prev) => ({
                     ...prev,

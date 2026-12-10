@@ -1,17 +1,25 @@
 import Image from '@tiptap/extension-image';
+import { ReactNodeViewRenderer } from '@tiptap/react';
+import ImageNodeView from '@/components/tiptap/ImageNodeView';
 
 /**
- * alt + width(%) 지원 이미지 — 버블 메뉴에서 SEO·레이아웃 조절
+ * alt + width(%) + caption(figcaption) + 드래그 리사이즈 NodeView
  */
 export const ResizableImage = Image.extend({
   name: 'image',
+  draggable: true,
 
   addAttributes() {
     return {
       ...this.parent?.(),
       alt: {
         default: null,
-        parseHTML: (element) => element.getAttribute('alt'),
+        parseHTML: (element: HTMLElement) => {
+          if (element.tagName === 'FIGURE') {
+            return element.querySelector('img')?.getAttribute('alt');
+          }
+          return element.getAttribute('alt');
+        },
         renderHTML: (attributes) => {
           if (!attributes.alt) return {};
           return { alt: attributes.alt };
@@ -19,7 +27,12 @@ export const ResizableImage = Image.extend({
       },
       title: {
         default: null,
-        parseHTML: (element) => element.getAttribute('title'),
+        parseHTML: (element: HTMLElement) => {
+          if (element.tagName === 'FIGURE') {
+            return element.querySelector('img')?.getAttribute('title');
+          }
+          return element.getAttribute('title');
+        },
         renderHTML: (attributes) => {
           if (!attributes.title) return {};
           return { title: attributes.title };
@@ -27,19 +40,83 @@ export const ResizableImage = Image.extend({
       },
       width: {
         default: null,
-        parseHTML: (element) => {
-          const w = element.getAttribute('width') || element.style.width;
-          return w || null;
+        parseHTML: (element: HTMLElement) => {
+          const img =
+            element.tagName === 'FIGURE' ? element.querySelector('img') : element;
+          if (!img) return null;
+          return img.getAttribute('width') || (img as HTMLElement).style?.width || null;
         },
-        renderHTML: (attributes) => {
-          if (!attributes.width) return {};
-          const w = String(attributes.width);
-          return {
-            width: w.endsWith('%') ? undefined : w,
-            style: `width: ${w}; height: auto; max-width: 100%;`,
-          };
+        renderHTML: () => ({}),
+      },
+      caption: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+          if (element.tagName === 'FIGURE') {
+            return element.querySelector('figcaption')?.textContent?.trim() || null;
+          }
+          return element.getAttribute('data-caption');
+        },
+        renderHTML: () => ({}),
+      },
+      src: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+          if (element.tagName === 'FIGURE') {
+            return element.querySelector('img')?.getAttribute('src');
+          }
+          return element.getAttribute('src');
         },
       },
     };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: 'figure',
+        getAttrs: (element) => {
+          const el = element as HTMLElement;
+          const img = el.querySelector('img');
+          if (!img?.getAttribute('src')) return false;
+          return {};
+        },
+      },
+      { tag: 'img[src]' },
+    ];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const { caption, width, alt, title, src, ...rest } = HTMLAttributes as Record<
+      string,
+      string | null | undefined
+    >;
+    const style = width ? `width: ${width}; height: auto; max-width: 100%;` : 'max-width: 100%; height: auto;';
+    const imgAttrs: Record<string, string> = {
+      src: src || '',
+      style,
+      class:
+        'max-w-full w-auto h-auto rounded-[2.5rem] shadow-2xl mx-auto border-8 border-white ring-1 ring-black/5',
+      loading: 'lazy',
+      ...Object.fromEntries(
+        Object.entries(rest).filter(([, v]) => v != null && v !== ''),
+      ),
+    };
+    if (alt) imgAttrs.alt = alt;
+    if (title) imgAttrs.title = title;
+
+    if (caption) {
+      return [
+        'figure',
+        { class: 'my-10 text-center' },
+        ['img', imgAttrs],
+        ['figcaption', { class: 'text-sm text-muted-foreground mt-3' }, caption],
+      ];
+    }
+
+    return ['img', imgAttrs];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(ImageNodeView);
   },
 });

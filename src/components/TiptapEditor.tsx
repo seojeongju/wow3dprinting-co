@@ -431,6 +431,14 @@ export default function TiptapEditor({
     editor.chain().focus().updateAttributes('image', { alt: next }).run();
   }, [editor]);
 
+  const editImageCaption = useCallback(() => {
+    if (!editor || !editor.isActive('image')) return;
+    const current = editor.getAttributes('image').caption || '';
+    const next = prompt('이미지 캡션', current);
+    if (next === null) return;
+    editor.chain().focus().updateAttributes('image', { caption: next }).run();
+  }, [editor]);
+
   const runFindNext = useCallback(() => {
     if (!editor || !findQuery.trim()) return;
     const { doc } = editor.state;
@@ -710,6 +718,7 @@ export default function TiptapEditor({
                 <>
                   <div className="w-px h-5 bg-gray-200 mx-0.5" />
                   <button type="button" onClick={editImageAlt} className="px-2.5 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100" title="alt 편집">ALT</button>
+                  <button type="button" onClick={editImageCaption} className="px-2.5 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100" title="캡션">CAP</button>
                   <button type="button" onClick={() => setImageWidth('40%')} className="px-2 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100">S</button>
                   <button type="button" onClick={() => setImageWidth('70%')} className="px-2 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100">M</button>
                   <button type="button" onClick={() => setImageWidth('100%')} className="px-2 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100">L</button>
