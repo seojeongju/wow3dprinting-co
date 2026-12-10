@@ -4,6 +4,8 @@ import { and, desc, eq, count, or } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import NewsCard from '@/components/NewsCard';
 import Pagination from '@/components/Pagination';
+import PopularArticles from '@/components/PopularArticles';
+import { getPopularArticles } from '@/lib/article-views';
 import Wow3dHomePage from '@/components/Wow3dHomePage';
 import { buildContactMailto, getSiteInfo } from '@/lib/site-info';
 import { buildArticleUrl, buildItemListJsonLd, getSiteContext, serializeJsonLd } from '@/lib/seo';
@@ -148,6 +150,7 @@ export default async function Home({
 
   // === 3D프린팅타임즈 (wow3dprinting.co.kr) 렌더링 ===
   const { baseUrl } = getSiteContext(host);
+  const popular = currentPage === 1 ? await getPopularArticles(siteId, 5) : [];
   const [heroArticle, ...remainingArticles] = latestData;
   const sideArticles = remainingArticles.slice(0, 3);
   const gridArticles = remainingArticles.slice(3);
@@ -190,6 +193,7 @@ export default async function Home({
                 <NewsCard key={item.article.id} article={{ ...item.article, category: item.category }} horizontal />
               ))}
             </div>
+            <PopularArticles items={popular} className="mt-10" />
           </div>
         </section>
       ) : null}

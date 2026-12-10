@@ -12,6 +12,11 @@ import { normalizeKeywords } from "@/lib/content-format";
 import { resolveByline } from "@/lib/byline";
 import { findCurrentSlugForOldSlug, getRelatedArticles } from "@/lib/articles";
 import {
+  getPopularArticles,
+  isCountableView,
+  recordArticleView,
+} from "@/lib/article-views";
+import {
   buildArticleUrl,
   buildBreadcrumbJsonLd,
   buildFaqJsonLdFromContent,
@@ -230,6 +235,10 @@ export default async function ArticlePage({
         console.error("Related articles fetch failed:", error);
         return [];
       });
+  const popular = isAdmin ? [] : await getPopularArticles(siteId, 5, article.id);
+  if (!isAdmin && article.status === "published" && isCountableView(headersList)) {
+    recordArticleView(article.id);
+  }
   const articleUrl = buildArticleUrl(baseUrl, article.slug);
   const cleanDescription =
     (article.excerpt && article.excerpt.trim()) ||
@@ -314,6 +323,7 @@ export default async function ArticlePage({
           siteTitle={siteTitle}
           articleUrl={articleUrl}
           related={related}
+          popular={popular}
           tags={normalizeKeywords(article.seoKeywords)}
         />
       ) : (

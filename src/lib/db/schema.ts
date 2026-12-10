@@ -62,6 +62,14 @@ export const articleVersions = sqliteTable('article_versions', {
   createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
+/** 기사 조회수 — articles와 분리해 기사 조회 쿼리에 영향을 주지 않는다 */
+export const articleViews = sqliteTable('article_views', {
+  articleId: integer('article_id')
+    .primaryKey()
+    .references(() => articles.id, { onDelete: 'cascade' }),
+  views: integer('views').notNull().default(0),
+});
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Article = typeof articles.$inferSelect;

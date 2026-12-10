@@ -4,6 +4,7 @@ import { toValidDate } from '@/lib/seo';
 import type { Byline } from '@/lib/byline';
 import type { Article, Category } from '@/lib/db/schema';
 import NewsCard from '@/components/NewsCard';
+import PopularArticles from '@/components/PopularArticles';
 
 import InteractiveArticleImage from '@/components/InteractiveArticleImage';
 
@@ -23,6 +24,7 @@ interface ArticleViewProps {
   articleUrl: string;
   related?: Array<{ article: Article; category: Category | null }>;
   tags?: string[];
+  popular?: Array<{ article: Article }>;
 }
 
 function resolveImageSrc(key?: string | null) {
@@ -53,7 +55,7 @@ function formatKst(date: Date) {
  * 검색엔진/AI 크롤러용 서버 렌더 기사 뷰.
  * 클라이언트 에디터와 분리해 SSR 실패·noindex를 방지합니다.
  */
-export default function ArticleView({ article, category, byline, siteTitle, articleUrl, related = [], tags = [] }: ArticleViewProps) {
+export default function ArticleView({ article, category, byline, siteTitle, articleUrl, related = [], tags = [], popular = [] }: ArticleViewProps) {
   const published = toValidDate(article.publishedAt);
   const updated = toValidDate(article.updatedAt);
   const showUpdated =
@@ -186,6 +188,8 @@ export default function ArticleView({ article, category, byline, siteTitle, arti
           </div>
         </aside>
       ) : null}
+
+      <PopularArticles items={popular} className="mt-14" />
     </article>
   );
 }
