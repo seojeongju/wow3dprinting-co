@@ -956,7 +956,7 @@ export default function AdminPage() {
               />
             </Suspense>
             <p className="text-[10px] text-muted-foreground italic mt-2">
-              * 텍스트 드래그 → 다듬기/확장/압축. H2·링크·alt는 SEO/AEO에 반영됩니다.
+              * `/` 슬래시 삽입 · Ctrl+F 찾기/바꾸기 · 이미지 ALT·S/M/L 너비 · 드래그 시 인라인 AI. H2·링크·alt는 SEO/AEO에 반영됩니다.
             </p>
           </div>
         </div>

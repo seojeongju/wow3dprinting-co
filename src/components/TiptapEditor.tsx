@@ -3,7 +3,6 @@
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { StarterKit } from '@tiptap/starter-kit';
-import { Image } from '@tiptap/extension-image';
 import { Link } from '@tiptap/extension-link';
 import { Underline } from '@tiptap/extension-underline';
 import { TextAlign } from '@tiptap/extension-text-align';
@@ -15,6 +14,8 @@ import { Youtube } from '@tiptap/extension-youtube';
 import { Placeholder } from '@tiptap/extension-placeholder';
 import { Highlight } from '@tiptap/extension-highlight';
 import { Video } from '@/lib/tiptap-extensions/Video';
+import { ResizableImage } from '@/lib/tiptap-extensions/ResizableImage';
+import { buildEditorStats } from '@/lib/editor-stats';
 import { 
   Image as ImageIcon, 
   Video as VideoIcon, 
@@ -42,8 +43,20 @@ import {
   CircleHelp,
   Link2,
   Search,
+  Replace,
+  Highlighter,
+  Slash,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Editor } from '@tiptap/react';
+
+type SlashCommand = {
+  id: string;
+  label: string;
+  hint: string;
+  keywords: string[];
+  run: (editor: Editor) => void;
+};
 
 type InlineAssistAction = 'rewrite' | 'expand' | 'shorten';
 
@@ -69,6 +82,13 @@ export default function TiptapEditor({
   const [relatedQ, setRelatedQ] = useState('');
   const [relatedHits, setRelatedHits] = useState<Array<{ id: number; title: string; slug: string }>>([]);
   const [relatedLoading, setRelatedLoading] = useState(false);
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [slashQuery, setSlashQuery] = useState('');
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceQuery, setReplaceQuery] = useState('');
+  const [selectedPlain, setSelectedPlain] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const onSelectionRef = useRef(onSelectionTextChange);
@@ -82,7 +102,7 @@ export default function TiptapEditor({
         heading: { HTMLAttributes: { class: 'font-black italic tracking-tighter uppercase leading-tight mt-8 mb-4 hover:text-primary transition-colors' } },
         blockquote: { HTMLAttributes: { class: 'border-l-4 border-primary pl-6 py-4 my-8 bg-primary/5 rounded-r-3xl italic text-xl font-medium text-gray-700' } },
       }),
-      Image.configure({
+      ResizableImage.configure({
         allowBase64: false,
         HTMLAttributes: {
           class: 'max-w-full w-auto h-auto rounded-[2.5rem] shadow-2xl mx-auto my-12 border-8 border-white ring-1 ring-black/5 hover:scale-[1.02] transition-transform duration-500',
@@ -131,14 +151,31 @@ export default function TiptapEditor({
       const html = editor.getHTML();
       onChange(html);
       setHtmlContent(html);
+
+      // `/` 슬래시 커맨드 감지 (문단 시작 또는 공백 뒤)
+      const { $from } = editor.state.selection;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\0');
+      const match = textBefore.match(/(?:^|\s)\/([^\s\n]*)$/);
+      if (match) {
+        setSlashOpen(true);
+        setSlashQuery(match[1] || '');
+        setSlashIndex(0);
+      } else {
+        setSlashOpen(false);
+        setSlashQuery('');
+      }
     },
     onSelectionUpdate: ({ editor }) => {
-      const text = editor.state.selection.empty ? '' : editor.state.doc.textBetween(
-        editor.state.selection.from,
-        editor.state.selection.to,
-        ' ',
-      );
-      onSelectionRef.current?.(text.trim());
+      const text = editor.state.selection.empty
+        ? ''
+        : editor.state.doc.textBetween(
+            editor.state.selection.from,
+            editor.state.selection.to,
+            ' ',
+          );
+      const trimmed = text.trim();
+      setSelectedPlain(trimmed);
+      onSelectionRef.current?.(trimmed);
     },
   });
 
@@ -258,6 +295,240 @@ export default function TiptapEditor({
       .run();
   }, [editor]);
 
+  const insertCallout = useCallback(() => {
+    if (!editor) return;
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<blockquote><p><strong>에디터 노트</strong> — 독자에게 전달할 핵심 맥락·주의사항을 여기에 적습니다.</p></blockquote>`,
+      )
+      .run();
+  }, [editor]);
+
+  /** 슬래시 입력(`/query`) 제거 후 커맨드 실행 */
+  const consumeSlashAndRun = useCallback(
+    (fn: (ed: Editor) => void) => {
+      if (!editor) return;
+      const { $from } = editor.state.selection;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\0');
+      const match = textBefore.match(/(?:^|\s)(\/[^\s\n]*)$/);
+      if (match) {
+        const from = $from.pos - match[1].length;
+        editor.chain().focus().deleteRange({ from, to: $from.pos }).run();
+      }
+      setSlashOpen(false);
+      setSlashQuery('');
+      fn(editor);
+    },
+    [editor],
+  );
+
+  const slashCommands: SlashCommand[] = useMemo(() => {
+    if (!editor) return [];
+    return [
+      {
+        id: 'h2',
+        label: '소제목 H2',
+        hint: 'SEO/AEO 구조',
+        keywords: ['h2', 'heading', '소제목'],
+        run: (ed) => ed.chain().focus().toggleHeading({ level: 2 }).run(),
+      },
+      {
+        id: 'h3',
+        label: '소제목 H3',
+        hint: '세부 구분',
+        keywords: ['h3', 'heading'],
+        run: (ed) => ed.chain().focus().toggleHeading({ level: 3 }).run(),
+      },
+      {
+        id: 'faq',
+        label: 'FAQ 블록',
+        hint: '질문형 H2 + 답변',
+        keywords: ['faq', '질문', 'aeo'],
+        run: () => insertFaqBlock(),
+      },
+      {
+        id: 'howto',
+        label: 'HowTo 단계',
+        hint: '방법 + 순서 목록',
+        keywords: ['howto', '방법', '가이드'],
+        run: () => insertHowToBlock(),
+      },
+      {
+        id: 'quote',
+        label: '인용 / 콜아웃',
+        hint: '강조 박스',
+        keywords: ['quote', 'callout', '인용'],
+        run: () => insertCallout(),
+      },
+      {
+        id: 'related',
+        label: '관련 기사',
+        hint: '내부 링크 검색',
+        keywords: ['related', 'link', '관련'],
+        run: () => setRelatedOpen(true),
+      },
+      {
+        id: 'hr',
+        label: '구분선',
+        hint: '섹션 분리',
+        keywords: ['hr', 'line', '구분'],
+        run: (ed) => ed.chain().focus().setHorizontalRule().run(),
+      },
+      {
+        id: 'table',
+        label: '표 3×3',
+        hint: '스펙 비교용',
+        keywords: ['table', '표'],
+        run: (ed) => ed.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+      },
+      {
+        id: 'ul',
+        label: '불릿 목록',
+        hint: 'bullet list',
+        keywords: ['ul', 'list', '불릿'],
+        run: (ed) => ed.chain().focus().toggleBulletList().run(),
+      },
+      {
+        id: 'ol',
+        label: '번호 목록',
+        hint: 'ordered list',
+        keywords: ['ol', '번호'],
+        run: (ed) => ed.chain().focus().toggleOrderedList().run(),
+      },
+    ];
+  }, [editor, insertCallout, insertFaqBlock, insertHowToBlock]);
+
+  const filteredSlash = useMemo(() => {
+    const q = slashQuery.toLowerCase().trim();
+    if (!q) return slashCommands;
+    return slashCommands.filter(
+      (c) =>
+        c.id.includes(q) ||
+        c.label.toLowerCase().includes(q) ||
+        c.keywords.some((k) => k.includes(q)),
+    );
+  }, [slashCommands, slashQuery]);
+
+  useEffect(() => {
+    if (slashIndex >= filteredSlash.length) setSlashIndex(0);
+  }, [filteredSlash.length, slashIndex]);
+
+  const setImageWidth = useCallback(
+    (width: string) => {
+      if (!editor) return;
+      editor.chain().focus().updateAttributes('image', { width }).run();
+    },
+    [editor],
+  );
+
+  const editImageAlt = useCallback(() => {
+    if (!editor || !editor.isActive('image')) return;
+    const current = editor.getAttributes('image').alt || '';
+    const next = prompt('이미지 alt (SEO·접근성)', current);
+    if (next === null) return;
+    editor.chain().focus().updateAttributes('image', { alt: next }).run();
+  }, [editor]);
+
+  const runFindNext = useCallback(() => {
+    if (!editor || !findQuery.trim()) return;
+    const { doc } = editor.state;
+    const q = findQuery;
+    let found: { from: number; to: number } | null = null;
+    const start = editor.state.selection.to;
+    doc.descendants((node, pos) => {
+      if (found || !node.isText || !node.text) return;
+      const idx = node.text.indexOf(q);
+      if (idx < 0) return;
+      const from = pos + idx;
+      const to = from + q.length;
+      if (from >= start) {
+        found = { from, to };
+      }
+    });
+    if (!found) {
+      // wrap from start
+      doc.descendants((node, pos) => {
+        if (found || !node.isText || !node.text) return;
+        const idx = node.text.indexOf(q);
+        if (idx >= 0) found = { from: pos + idx, to: pos + idx + q.length };
+      });
+    }
+    if (found) {
+      editor.chain().focus().setTextSelection(found).run();
+    } else {
+      alert('찾을 수 없습니다.');
+    }
+  }, [editor, findQuery]);
+
+  const runReplaceOne = useCallback(() => {
+    if (!editor || !findQuery.trim()) return;
+    const { from, to, empty } = editor.state.selection;
+    const selected = empty
+      ? ''
+      : editor.state.doc.textBetween(from, to);
+    if (selected === findQuery) {
+      editor.chain().focus().insertContentAt({ from, to }, replaceQuery).run();
+      runFindNext();
+      return;
+    }
+    runFindNext();
+  }, [editor, findQuery, replaceQuery, runFindNext]);
+
+  const runReplaceAll = useCallback(() => {
+    if (!editor || !findQuery.trim()) return;
+    const ranges: Array<{ from: number; to: number }> = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return;
+      let idx = node.text.indexOf(findQuery);
+      while (idx >= 0) {
+        ranges.push({ from: pos + idx, to: pos + idx + findQuery.length });
+        idx = node.text.indexOf(findQuery, idx + findQuery.length);
+      }
+    });
+    if (ranges.length === 0) {
+      alert('바꿀 항목이 없습니다.');
+      return;
+    }
+    let tr = editor.state.tr;
+    // 뒤에서부터 치환해 오프셋 붕괴 방지
+    for (let i = ranges.length - 1; i >= 0; i -= 1) {
+      const r = ranges[i];
+      tr = tr.insertText(replaceQuery, r.from, r.to);
+    }
+    editor.view.dispatch(tr);
+    alert(`${ranges.length}건 바꿨습니다.`);
+  }, [editor, findQuery, replaceQuery]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindOpen(true);
+      }
+      if (!slashOpen) return;
+      if (e.key === 'Escape') {
+        setSlashOpen(false);
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((i) => Math.min(filteredSlash.length - 1, i + 1));
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex((i) => Math.max(0, i - 1));
+      }
+      if (e.key === 'Enter' && filteredSlash[slashIndex]) {
+        e.preventDefault();
+        consumeSlashAndRun(filteredSlash[slashIndex].run);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [slashOpen, filteredSlash, slashIndex, consumeSlashAndRun]);
+
   const searchRelated = useCallback(async () => {
     setRelatedLoading(true);
     try {
@@ -285,6 +556,11 @@ export default function TiptapEditor({
     return () => clearTimeout(t);
   }, [relatedOpen, relatedQ, searchRelated]);
 
+  const stats = useMemo(
+    () => buildEditorStats(editor?.getHTML() || htmlContent, selectedPlain),
+    [editor, htmlContent, selectedPlain],
+  );
+
   if (!editor) return null;
 
   return (
@@ -306,11 +582,21 @@ export default function TiptapEditor({
             label="관련"
           />
           <ToolbarButton onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} icon={<TableIcon className="w-6 h-6" />} label="표" />
+          <ToolbarButton
+            onClick={() => {
+              editor.chain().focus().insertContent('/').run();
+              setSlashOpen(true);
+              setSlashQuery('');
+            }}
+            icon={<Slash className="w-6 h-6" />}
+            label="슬래시"
+          />
+          <ToolbarButton onClick={() => setFindOpen((v) => !v)} icon={<Replace className="w-6 h-6" />} label="찾기" active={findOpen} />
           <ToolbarButton onClick={() => setIsHtmlMode(!isHtmlMode)} icon={<Code className="w-6 h-6" />} label="HTML" active={isHtmlMode} />
         </div>
         <div className="flex items-center gap-3">
-          <button onClick={() => editor.chain().focus().undo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Undo className="w-5 h-5 text-gray-500" /></button>
-          <button onClick={() => editor.chain().focus().redo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Redo className="w-5 h-5 text-gray-500" /></button>
+          <button type="button" onClick={() => editor.chain().focus().undo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Undo className="w-5 h-5 text-gray-500" /></button>
+          <button type="button" onClick={() => editor.chain().focus().redo().run()} className="p-3 hover:bg-white rounded-2xl transition-all"><Redo className="w-5 h-5 text-gray-500" /></button>
         </div>
       </div>
 
@@ -337,10 +623,70 @@ export default function TiptapEditor({
         <div className="flex items-center gap-1">
           <IconButton onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} icon={<List className="w-4 h-4" />} />
           <IconButton onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')} icon={<ListOrdered className="w-4 h-4" />} />
+          <IconButton onClick={() => editor.chain().focus().toggleHighlight().run()} active={editor.isActive('highlight')} icon={<Highlighter className="w-4 h-4" />} />
+        </div>
+        <div className="ml-auto text-[9px] font-bold text-muted-foreground hidden lg:block">
+          `/` 삽입 · Ctrl+F 찾기
         </div>
       </div>
 
+      {findOpen && (
+        <div className="px-6 py-3 border-b bg-amber-50/60 flex flex-col md:flex-row gap-2 md:items-center">
+          <div className="flex items-center gap-2 flex-1">
+            <Search className="w-4 h-4 text-muted-foreground" />
+            <input
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') runFindNext();
+              }}
+              placeholder="찾을 내용"
+              className="flex-1 rounded-xl border px-3 py-2 text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-primary"
+            />
+            <input
+              value={replaceQuery}
+              onChange={(e) => setReplaceQuery(e.target.value)}
+              placeholder="바꿀 내용"
+              className="flex-1 rounded-xl border px-3 py-2 text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+          <div className="flex gap-1.5">
+            <button type="button" onClick={runFindNext} className="px-3 py-2 rounded-xl bg-white border text-[10px] font-black">다음</button>
+            <button type="button" onClick={runReplaceOne} className="px-3 py-2 rounded-xl bg-white border text-[10px] font-black">바꾸기</button>
+            <button type="button" onClick={runReplaceAll} className="px-3 py-2 rounded-xl bg-primary text-white text-[10px] font-black">모두</button>
+            <button type="button" onClick={() => setFindOpen(false)} className="px-3 py-2 rounded-xl border text-[10px] font-black">닫기</button>
+          </div>
+        </div>
+      )}
+
       <div className="relative">
+        {slashOpen && filteredSlash.length > 0 && (
+          <div className="absolute left-6 md:left-12 top-4 z-30 w-[min(100%-2rem,320px)] rounded-2xl border bg-white shadow-2xl overflow-hidden">
+            <div className="px-3 py-2 border-b text-[9px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Slash className="w-3 h-3" />
+              Slash /{slashQuery}
+            </div>
+            <ul className="max-h-64 overflow-y-auto py-1">
+              {filteredSlash.map((cmd, i) => (
+                <li key={cmd.id}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      consumeSlashAndRun(cmd.run);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 flex items-start gap-2 ${
+                      i === slashIndex ? 'bg-primary/10' : 'hover:bg-muted/50'
+                    }`}
+                  >
+                    <span className="text-xs font-black min-w-0">{cmd.label}</span>
+                    <span className="text-[10px] text-muted-foreground ml-auto shrink-0">{cmd.hint}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {isHtmlMode && (
           <textarea
             className="absolute inset-0 z-20 w-full h-full p-10 font-mono text-sm bg-gray-900 text-green-400 focus:outline-none resize-none"
@@ -356,12 +702,21 @@ export default function TiptapEditor({
             editor={editor} 
             shouldShow={({ editor }: any) => editor.isActive('image') || editor.isActive('video')}
           >
-            <div className="bg-white border shadow-2xl rounded-2xl flex items-center p-2 gap-2 backdrop-blur-xl bg-white/90">
-              <button onClick={() => editor.chain().focus().setTextAlign('left').run()} className={`p-3 rounded-xl transition-all ${editor.isActive({ textAlign: 'left' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignLeft className="w-5 h-5" /></button>
-              <button onClick={() => editor.chain().focus().setTextAlign('center').run()} className={`p-3 rounded-xl transition-all ${editor.isActive({ textAlign: 'center' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignCenter className="w-5 h-5" /></button>
-              <button onClick={() => editor.chain().focus().setTextAlign('right').run()} className={`p-3 rounded-xl transition-all ${editor.isActive({ textAlign: 'right' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignRight className="w-5 h-5" /></button>
-              <div className="w-px h-6 bg-gray-200 mx-1" />
-              <button onClick={() => editor.chain().focus().deleteSelection().run()} className="p-3 hover:bg-red-50 rounded-xl transition-all text-red-500"><Trash2 className="w-5 h-5" /></button>
+            <div className="bg-white border shadow-2xl rounded-2xl flex flex-wrap items-center p-2 gap-1 backdrop-blur-xl bg-white/95 max-w-[420px]">
+              <button type="button" onClick={() => editor.chain().focus().setTextAlign('left').run()} className={`p-2.5 rounded-xl transition-all ${editor.isActive({ textAlign: 'left' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignLeft className="w-4 h-4" /></button>
+              <button type="button" onClick={() => editor.chain().focus().setTextAlign('center').run()} className={`p-2.5 rounded-xl transition-all ${editor.isActive({ textAlign: 'center' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignCenter className="w-4 h-4" /></button>
+              <button type="button" onClick={() => editor.chain().focus().setTextAlign('right').run()} className={`p-2.5 rounded-xl transition-all ${editor.isActive({ textAlign: 'right' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignRight className="w-4 h-4" /></button>
+              {editor.isActive('image') && (
+                <>
+                  <div className="w-px h-5 bg-gray-200 mx-0.5" />
+                  <button type="button" onClick={editImageAlt} className="px-2.5 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100" title="alt 편집">ALT</button>
+                  <button type="button" onClick={() => setImageWidth('40%')} className="px-2 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100">S</button>
+                  <button type="button" onClick={() => setImageWidth('70%')} className="px-2 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100">M</button>
+                  <button type="button" onClick={() => setImageWidth('100%')} className="px-2 py-2 rounded-xl text-[9px] font-black hover:bg-gray-100">L</button>
+                </>
+              )}
+              <div className="w-px h-5 bg-gray-200 mx-0.5" />
+              <button type="button" onClick={() => editor.chain().focus().deleteSelection().run()} className="p-2.5 hover:bg-red-50 rounded-xl transition-all text-red-500"><Trash2 className="w-4 h-4" /></button>
             </div>
           </BubbleMenu>
         )}
@@ -412,6 +767,27 @@ export default function TiptapEditor({
         <div className="p-6 md:p-12 min-h-[520px] prose prose-lg prose-zinc max-w-none min-w-0 overflow-x-hidden focus:outline-none bg-gray-50/10 [&_img]:max-w-full [&_img]:h-auto [&_img]:w-auto [&_video]:max-w-full">
           <EditorContent editor={editor} className="min-h-[420px] outline-none" />
         </div>
+      </div>
+
+      <div className="px-5 md:px-8 py-3 border-t bg-muted/40 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-bold text-muted-foreground">
+        <span>{stats.chars.toLocaleString()}자</span>
+        <span>·</span>
+        <span>약 {stats.readingMinutes}분</span>
+        <span>·</span>
+        <span>H2 {stats.h2}</span>
+        {stats.selected > 0 ? (
+          <>
+            <span>·</span>
+            <span className="text-primary">선택 {stats.selected}자</span>
+          </>
+        ) : null}
+        {stats.imagesMissingAlt > 0 ? (
+          <>
+            <span>·</span>
+            <span className="text-amber-600">alt 없음 {stats.imagesMissingAlt}</span>
+          </>
+        ) : null}
+        <span className="ml-auto opacity-70">스마트 에디터 · `/` 블록 삽입</span>
       </div>
 
       <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
