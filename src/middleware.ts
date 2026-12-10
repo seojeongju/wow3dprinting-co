@@ -22,6 +22,8 @@ export function middleware(request: NextRequest) {
   // 요청 헤더에 site-id 추가하여 페이지 컴포넌트로 전달
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-site-id', siteId);
+  // 레이아웃에서 현재 경로를 알 수 있게 전달 (관리자 로그인 가드용)
+  requestHeaders.set('x-pathname', url.pathname);
 
   return NextResponse.next({
     request: {
