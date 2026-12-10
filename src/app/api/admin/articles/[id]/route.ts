@@ -12,6 +12,44 @@ import {
 export const runtime = 'edge';
 
 /**
+ * 단건 조회 (수정 폼 로드용 — 본문 포함)
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const { id } = await params;
+    const articleId = parseInt(id, 10);
+    if (!Number.isFinite(articleId)) {
+      return NextResponse.json({ success: false, message: '잘못된 ID' }, { status: 400 });
+    }
+
+    const password = request.nextUrl.searchParams.get('password');
+    const { assertAdminOrPassword } = await import('@/lib/admin-auth');
+    const auth = await assertAdminOrPassword(password);
+    if (!auth.ok) {
+      // 세션 폴백: 편집자 이상
+      const user = await getSessionUser();
+      if (!user || (user.role !== 'admin' && user.role !== 'editor')) {
+        return NextResponse.json({ success: false, message: auth.message }, { status: 401 });
+      }
+    }
+
+    const db = getDb();
+    const article = await db.select().from(articles).where(eq(articles.id, articleId)).get();
+    if (!article) {
+      return NextResponse.json({ success: false, message: '기사 없음' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, article });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '조회 오류';
+    return NextResponse.json({ success: false, message }, { status: 500 });
+  }
+}
+
+/**
  * 기사 수정 (PATCH)
  */
 export async function PATCH(

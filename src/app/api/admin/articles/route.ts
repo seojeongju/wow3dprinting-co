@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getDb } from '@/lib/db';
 import { articleVersions, articles } from '@/lib/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import { assertAdminOrPassword } from '@/lib/admin-auth';
 import { autoExcerptFromContent, ensureHtmlContent, normalizeKeywords } from '@/lib/content-format';
 import {
@@ -51,12 +51,90 @@ export async function GET(req: Request) {
     const db = getDb();
     await promoteDueScheduledArticles(db);
 
-    const allArticles = await db.select().from(articles).orderBy(articles.publishedAt).all();
-    const sortedArticles = allArticles.sort((a, b) => (b.id || 0) - (a.id || 0));
+    const q = (searchParams.get('q') || '').trim();
+    const status = (searchParams.get('status') || 'all').toLowerCase();
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limitRaw = parseInt(searchParams.get('limit') || '20', 10) || 20;
+    const limit = Math.min(50, Math.max(5, limitRaw));
+    const includeContent = searchParams.get('includeContent') === '1';
+    const startDate = (searchParams.get('startDate') || '').trim();
+    const endDate = (searchParams.get('endDate') || '').trim();
+
+    const filters = [];
+    if (status === 'draft' || status === 'scheduled' || status === 'published') {
+      filters.push(eq(articles.status, status));
+    } else if (status === 'queue') {
+      // 임시+예약
+      filters.push(or(eq(articles.status, 'draft'), eq(articles.status, 'scheduled')));
+    }
+
+    if (q) {
+      const pattern = `%${q.replace(/[%_]/g, '')}%`;
+      filters.push(
+        or(
+          like(articles.title, pattern),
+          like(articles.slug, pattern),
+          like(articles.excerpt, pattern),
+          like(articles.seoKeywords, pattern),
+        ),
+      );
+    }
+
+    // publishedAt 기반 날짜 필터 (unix seconds / Date mode)
+    if (startDate) {
+      const start = new Date(`${startDate}T00:00:00`);
+      if (!Number.isNaN(start.getTime())) {
+        filters.push(sql`${articles.publishedAt} >= ${Math.floor(start.getTime() / 1000)}`);
+      }
+    }
+    if (endDate) {
+      const end = new Date(`${endDate}T23:59:59`);
+      if (!Number.isNaN(end.getTime())) {
+        filters.push(sql`${articles.publishedAt} <= ${Math.floor(end.getTime() / 1000)}`);
+      }
+    }
+
+    const whereExpr = filters.length > 0 ? and(...filters) : undefined;
+
+    const countBase = db.select({ value: sql<number>`count(*)` }).from(articles);
+    const countRow = whereExpr ? await countBase.where(whereExpr).get() : await countBase.get();
+    const total = Number(countRow?.value || 0);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const offset = (page - 1) * limit;
+
+    // 목록 기본: 본문 제외(클라이언트 전체 로드 중단). includeContent=1 시 본문 포함.
+    const selectFields = {
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      excerpt: articles.excerpt,
+      seoKeywords: articles.seoKeywords,
+      categoryId: articles.categoryId,
+      thumbnailKey: articles.thumbnailKey,
+      status: articles.status,
+      targetSites: articles.targetSites,
+      scheduledAt: articles.scheduledAt,
+      publishedAt: articles.publishedAt,
+      updatedAt: articles.updatedAt,
+      ...(includeContent ? { content: articles.content } : { content: sql<string>`''`.as('content') }),
+    };
+
+    const listBase = db.select(selectFields).from(articles);
+    const rows = whereExpr
+      ? await listBase.where(whereExpr).orderBy(desc(articles.id)).limit(limit).offset(offset).all()
+      : await listBase.orderBy(desc(articles.id)).limit(limit).offset(offset).all();
 
     return NextResponse.json({
       success: true,
-      articles: sortedArticles,
+      articles: rows,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+        q,
+        status,
+      },
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '목록 조회 오류';

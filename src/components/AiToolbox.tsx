@@ -4,8 +4,10 @@ import { useState } from 'react';
 import {
   type ArticleDepthPreset,
   type ArticleLengthPreset,
+  type ArticleTonePreset,
   articleDepthPresetLabel,
   articleLengthPresetLabel,
+  articleTonePresetLabel,
 } from '@/lib/ai-draft-presets';
 import {
   Sparkles,
@@ -65,6 +67,7 @@ export default function AiToolbox({
   const [lengthPreset, setLengthPreset] = useState<ArticleLengthPreset>('medium');
   const [lengthCustom, setLengthCustom] = useState(1200);
   const [depthPreset, setDepthPreset] = useState<ArticleDepthPreset>('standard');
+  const [tonePreset, setTonePreset] = useState<ArticleTonePreset>('breaking');
 
   const pwd = () => adminPassword || undefined;
 
@@ -160,6 +163,7 @@ export default function AiToolbox({
           lengthPreset,
           ...(lengthPreset === 'custom' ? { lengthChars: lengthCustom } : {}),
           depthPreset,
+          tonePreset,
         }),
       });
       const data = (await res.json()) as {
@@ -349,6 +353,22 @@ export default function AiToolbox({
                     {articleDepthPresetLabel(k)}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label className="sm:col-span-2 flex flex-col gap-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+              톤
+              <select
+                value={tonePreset}
+                onChange={(e) => setTonePreset(e.target.value as ArticleTonePreset)}
+                className="text-xs font-semibold normal-case tracking-normal border rounded-xl px-3 py-2 bg-white text-foreground"
+              >
+                {(['breaking', 'analysis', 'product', 'interview'] satisfies ArticleTonePreset[]).map(
+                  (k) => (
+                    <option key={k} value={k}>
+                      {articleTonePresetLabel(k)}
+                    </option>
+                  ),
+                )}
               </select>
             </label>
             {lengthPreset === 'custom' && (

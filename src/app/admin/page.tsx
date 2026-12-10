@@ -43,6 +43,11 @@ const ArticleVersionsPanel = dynamic(() => import('@/components/ArticleVersionsP
   loading: () => <div className="h-[120px] w-full bg-muted animate-pulse rounded-2xl" />,
 });
 
+const ArticleChecklistPanel = dynamic(() => import('@/components/ArticleChecklistPanel'), {
+  ssr: false,
+  loading: () => <div className="h-[160px] w-full bg-muted animate-pulse rounded-2xl" />,
+});
+
 function toDatetimeLocalValue(value?: string | Date | null) {
   if (!value) return '';
   const d = value instanceof Date ? value : new Date(value);
@@ -70,14 +75,18 @@ export default function AdminPage() {
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [clearThumbnail, setClearThumbnail] = useState(false);
   const [selectionText, setSelectionText] = useState('');
-  const [rightTab, setRightTab] = useState<'ai' | 'preview' | 'versions'>('ai');
+  const [rightTab, setRightTab] = useState<'ai' | 'preview' | 'versions' | 'check'>('ai');
+  const [listLoading, setListLoading] = useState(false);
   
-  // 페이지네이션 상태
+  // 서버 페이지네이션
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalArticles, setTotalArticles] = useState(0);
+  const itemsPerPage = 20;
 
   // 필터링 상태
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -94,34 +103,55 @@ export default function AdminPage() {
     scheduledAt: '',
   });
 
-  // 수정용 기사 데이터 로드
-  const handleLoadForEdit = (item: any) => {
-    setEditingId(item.id);
-    setClearThumbnail(false);
-    setFormData({
-      title: item.title,
-      slug: item.slug,
-      content: item.content,
-      status: item.status || 'draft',
-      password: formData.password,
-      thumbnailKey: item.thumbnailKey || '',
-      categoryId: item.categoryId ? String(item.categoryId) : '',
-      excerpt: item.excerpt || '',
-      seoKeywords: item.seoKeywords || '',
-      scheduledAt: toDatetimeLocalValue(item.scheduledAt),
-    });
-    setThumbnailPreview(item.thumbnailKey ? (item.thumbnailKey.startsWith('http') || item.thumbnailKey.startsWith('//') ? item.thumbnailKey : `/api/assets/${item.thumbnailKey}`) : null);
-    setPublishToTimes(item.targetSites === 'times' || item.targetSites === 'both');
-    setPublishToWow3d(item.targetSites === 'wow3d' || item.targetSites === 'both');
-    setRightTab('versions');
-    
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  // 수정용 기사 데이터 로드 (목록은 본문 제외 → 단건 API로 본문 조회)
+  const handleLoadForEdit = async (item: { id: number }) => {
+    try {
+      const params = formData.password ? `?password=${encodeURIComponent(formData.password)}` : '';
+      const res = await fetch(`/api/admin/articles/${item.id}${params}`);
+      const data = (await res.json()) as { success?: boolean; article?: any; message?: string };
+      if (!res.ok || !data.success || !data.article) {
+        throw new Error(data.message || '기사 로드 실패');
+      }
+      const full = data.article;
+      setEditingId(full.id);
+      setClearThumbnail(false);
+      setFormData({
+        title: full.title,
+        slug: full.slug,
+        content: full.content,
+        status: full.status || 'draft',
+        password: formData.password,
+        thumbnailKey: full.thumbnailKey || '',
+        categoryId: full.categoryId ? String(full.categoryId) : '',
+        excerpt: full.excerpt || '',
+        seoKeywords: full.seoKeywords || '',
+        scheduledAt: toDatetimeLocalValue(full.scheduledAt),
+      });
+      setThumbnailPreview(
+        full.thumbnailKey
+          ? full.thumbnailKey.startsWith('http') || full.thumbnailKey.startsWith('//')
+            ? full.thumbnailKey
+            : `/api/assets/${full.thumbnailKey}`
+          : null,
+      );
+      setPublishToTimes(full.targetSites === 'times' || full.targetSites === 'both');
+      setPublishToWow3d(full.targetSites === 'wow3d' || full.targetSites === 'both');
+      setRightTab('check');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '기사 로드 오류');
+    }
   };
 
-  // 탭 또는 검색 조건 변경 시 페이지 초기화
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  // 탭·검색·날짜 변경 시 1페이지로
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, searchTerm, startDate, endDate]);
+  }, [activeTab, debouncedSearch, startDate, endDate]);
 
   // 수정 취소
   const handleCancelEdit = () => {
@@ -159,22 +189,38 @@ export default function AdminPage() {
     fetchCategories();
   }, [fetchCategories]);
 
-  // 기사 목록 불러오기 (비밀번호 미설정 환경에서도 동작)
+  // 기사 목록 — 서버 검색·페이지네이션 (본문 미포함)
   const fetchArticles = useCallback(async () => {
+    setListLoading(true);
     try {
-      // 비밀번호가 있으면 포함, 없으면 빈 문자열로 전송 (서버에서 ADMIN_PASSWORD 미설정 시 통과)
-      const params = formData.password ? `?password=${encodeURIComponent(formData.password)}` : '';
-      const res = await fetch(`/api/admin/articles${params}`);
+      const params = new URLSearchParams();
+      if (formData.password) params.set('password', formData.password);
+      params.set('page', String(currentPage));
+      params.set('limit', String(itemsPerPage));
+      params.set('status', activeTab === 'draft' ? 'queue' : 'all');
+      if (debouncedSearch) params.set('q', debouncedSearch);
+      if (startDate) params.set('startDate', startDate);
+      if (endDate) params.set('endDate', endDate);
+
+      const res = await fetch(`/api/admin/articles?${params.toString()}`);
       if (res.ok) {
-        const data = await res.json() as any;
+        const data = (await res.json()) as {
+          success?: boolean;
+          articles?: any[];
+          pagination?: { total?: number; totalPages?: number; page?: number };
+        };
         if (data.success) {
-          setArticles(data.articles);
+          setArticles(data.articles || []);
+          setTotalArticles(data.pagination?.total || 0);
+          setTotalPages(data.pagination?.totalPages || 1);
         }
       }
     } catch (err) {
       console.error('Fetch articles error:', err);
+    } finally {
+      setListLoading(false);
     }
-  }, [formData.password]);
+  }, [formData.password, currentPage, activeTab, debouncedSearch, startDate, endDate]);
 
   // 기사 삭제 처리
   const handleDelete = async (id: number) => {
@@ -192,7 +238,7 @@ export default function AdminPage() {
       const data = await res.json() as any;
       if (res.ok && data.success) {
         alert('기사가 성공적으로 삭제되었습니다.');
-        fetchArticles(); // 목록 갱신
+        fetchArticles();
       } else {
         alert(`삭제 실패: ${data.message || '알 수 없는 오류'}`);
       }
@@ -202,13 +248,8 @@ export default function AdminPage() {
     }
   };
 
-  // 페이지 로드 시 즉시 실행 + 비밀번호 변경 시 재실행
   useEffect(() => {
-    fetchArticles(); // 즉시 실행
-    const timer = setTimeout(() => {
-      fetchArticles();
-    }, 500);
-    return () => clearTimeout(timer);
+    void fetchArticles();
   }, [fetchArticles]);
 
   // 게시 대상 사이트 선택 (기본값: 두 사이트 모두)
@@ -377,23 +418,6 @@ export default function AdminPage() {
 
   const selectedCategoryName = categories.find((c) => String(c.id) === formData.categoryId)?.name;
 
-  const filteredArticles = articles.filter((a) => {
-    const tabOk =
-      activeTab === 'all' ||
-      a.status === 'draft' ||
-      (activeTab === 'draft' && a.status === 'scheduled');
-    const term = searchTerm.toLowerCase().trim();
-    const searchOk =
-      !term ||
-      a.title.toLowerCase().includes(term) ||
-      (a.content && a.content.toLowerCase().includes(term)) ||
-      a.slug.toLowerCase().includes(term);
-    const artDate = new Date(a.publishedAt || a.id).toISOString().split('T')[0];
-    const startOk = !startDate || artDate >= startDate;
-    const endOk = !endDate || artDate <= endDate;
-    return tabOk && searchOk && startOk && endOk;
-  });
-
   if (loading) {
     return <div className="container mx-auto px-4 py-8"><p>Loading categories...</p></div>;
   }
@@ -468,37 +492,66 @@ export default function AdminPage() {
             className="w-full px-3 py-2 bg-muted/40 rounded-xl text-[11px] font-bold outline-none focus:ring-2 focus:ring-primary"
           />
           <div className="space-y-1.5">
-            {filteredArticles.slice(0, 40).map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => handleLoadForEdit(item)}
-                className={`w-full text-left p-3 rounded-xl border transition-all ${
-                  editingId === item.id
-                    ? 'border-primary bg-primary/5'
-                    : 'border-transparent hover:bg-muted/50'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <span
-                    className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
-                      item.status === 'published'
-                        ? 'bg-green-50 text-green-600'
-                        : item.status === 'scheduled'
-                          ? 'bg-blue-50 text-blue-600'
-                          : 'bg-orange-50 text-orange-600'
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-                </div>
-                <p className="text-xs font-bold line-clamp-2 leading-snug">{item.title}</p>
-              </button>
-            ))}
-            {filteredArticles.length === 0 && (
+            {listLoading ? (
+              <p className="text-[10px] text-muted-foreground text-center py-8 flex items-center justify-center gap-2">
+                <Loader2 className="w-3 h-3 animate-spin" /> 불러오는 중…
+              </p>
+            ) : (
+              articles.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => void handleLoadForEdit(item)}
+                  className={`w-full text-left p-3 rounded-xl border transition-all ${
+                    editingId === item.id
+                      ? 'border-primary bg-primary/5'
+                      : 'border-transparent hover:bg-muted/50'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <span
+                      className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
+                        item.status === 'published'
+                          ? 'bg-green-50 text-green-600'
+                          : item.status === 'scheduled'
+                            ? 'bg-blue-50 text-blue-600'
+                            : 'bg-orange-50 text-orange-600'
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold line-clamp-2 leading-snug">{item.title}</p>
+                </button>
+              ))
+            )}
+            {!listLoading && articles.length === 0 && (
               <p className="text-[10px] text-muted-foreground text-center py-8">기사 없음</p>
             )}
           </div>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2 border-t text-[9px] font-black">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-2 py-1 rounded-lg border disabled:opacity-30"
+              >
+                이전
+              </button>
+              <span className="text-muted-foreground">
+                {currentPage}/{totalPages} · {totalArticles}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2 py-1 rounded-lg border disabled:opacity-30"
+              >
+                다음
+              </button>
+            </div>
+          )}
         </aside>
 
         {/* 중앙: 작성 폼 */}
@@ -794,115 +847,102 @@ export default function AdminPage() {
           </div>
         </div>
         <div className="grid gap-3">
-          {(() => {
-            const totalPages = Math.ceil(filteredArticles.length / itemsPerPage) || 1;
-            const paginated = filteredArticles.slice(
-              (currentPage - 1) * itemsPerPage,
-              currentPage * itemsPerPage,
-            );
-            return (
-              <>
-                {paginated.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border p-4 rounded-2xl"
+          {articles.map((item) => (
+            <div
+              key={item.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border p-4 rounded-2xl"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${
+                      item.status === 'published'
+                        ? 'bg-green-50 text-green-600'
+                        : item.status === 'scheduled'
+                          ? 'bg-blue-50 text-blue-600'
+                          : 'bg-orange-50 text-orange-600'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${
-                            item.status === 'published'
-                              ? 'bg-green-50 text-green-600'
-                              : item.status === 'scheduled'
-                                ? 'bg-blue-50 text-blue-600'
-                                : 'bg-orange-50 text-orange-600'
-                          }`}
-                        >
-                          {item.status}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground uppercase">{item.targetSites}</span>
-                      </div>
-                      <p className="text-sm font-bold truncate">{item.title}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleLoadForEdit(item)}
-                        className="px-3 py-2 rounded-xl bg-blue-50 text-blue-600 text-[10px] font-black"
-                      >
-                        수정
-                      </button>
-                      <a
-                        href={`/articles/${item.slug}`}
-                        target="_blank"
-                        className="p-2 rounded-xl border text-muted-foreground"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        className="p-2 rounded-xl bg-red-50 text-red-400"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {totalPages > 1 && (
-                  <div className="flex justify-center gap-2 pt-4">
-                    <button
-                      type="button"
-                      disabled={currentPage === 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className="p-2 rounded-xl border disabled:opacity-30"
-                    >
-                      <ArrowRight className="w-4 h-4 rotate-180" />
-                    </button>
-                    <span className="text-xs font-bold self-center">
-                      {currentPage} / {totalPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={currentPage === totalPages}
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                      className="p-2 rounded-xl border disabled:opacity-30"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-              </>
-            );
-          })()}
+                    {item.status}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground uppercase">{item.targetSites}</span>
+                </div>
+                <p className="text-sm font-bold truncate">{item.title}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadForEdit(item)}
+                  className="px-3 py-2 rounded-xl bg-blue-50 text-blue-600 text-[10px] font-black"
+                >
+                  수정
+                </button>
+                <a
+                  href={`/articles/${item.slug}`}
+                  target="_blank"
+                  className="p-2 rounded-xl border text-muted-foreground"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(item.id)}
+                  className="p-2 rounded-xl bg-red-50 text-red-400"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+          {totalPages > 1 && (
+            <div className="flex justify-center gap-2 pt-4">
+              <button
+                type="button"
+                disabled={currentPage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="p-2 rounded-xl border disabled:opacity-30"
+              >
+                <ArrowRight className="w-4 h-4 rotate-180" />
+              </button>
+              <span className="text-xs font-bold self-center">
+                {currentPage} / {totalPages} ({totalArticles})
+              </span>
+              <button
+                type="button"
+                disabled={currentPage === totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="p-2 rounded-xl border disabled:opacity-30"
+              >
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
         </main>
 
         {/* 우측: AI + 미리보기 */}
         <aside className="xl:sticky xl:top-4 space-y-3 max-h-[calc(100vh-6rem)] overflow-y-auto">
-          <div className="flex p-1 bg-muted rounded-xl border">
-            <button
-              type="button"
-              onClick={() => setRightTab('ai')}
-              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${rightTab === 'ai' ? 'bg-background shadow' : 'text-muted-foreground'}`}
-            >
-              AI
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab('preview')}
-              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${rightTab === 'preview' ? 'bg-background shadow' : 'text-muted-foreground'}`}
-            >
-              미리보기
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab('versions')}
-              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${rightTab === 'versions' ? 'bg-background shadow' : 'text-muted-foreground'}`}
-            >
-              버전
-            </button>
+          <div className="flex flex-wrap p-1 bg-muted rounded-xl border gap-0.5">
+            {(
+              [
+                ['ai', 'AI'],
+                ['check', '체크'],
+                ['preview', '미리보기'],
+                ['versions', '버전'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setRightTab(key)}
+                className={`flex-1 min-w-[4.5rem] py-2 rounded-lg text-[10px] font-black ${
+                  rightTab === key ? 'bg-background shadow' : 'text-muted-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {rightTab === 'ai' ? (
@@ -920,7 +960,7 @@ export default function AdminPage() {
                     excerpt: data.excerpt || autoExcerptFromContent(data.content || '') || prev.excerpt,
                     seoKeywords: data.keywords || prev.seoKeywords,
                   }));
-                  setRightTab('preview');
+                  setRightTab('check');
                 }}
                 onAppendContent={(text) => {
                   const chunk = ensureHtmlContent(text);
@@ -929,6 +969,15 @@ export default function AdminPage() {
                     content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
                   }));
                 }}
+              />
+            </Suspense>
+          ) : rightTab === 'check' ? (
+            <Suspense fallback={<div className="h-[160px] bg-muted animate-pulse rounded-2xl" />}>
+              <ArticleChecklistPanel
+                title={formData.title}
+                excerpt={formData.excerpt}
+                keywords={formData.seoKeywords}
+                content={formData.content}
               />
             </Suspense>
           ) : rightTab === 'preview' ? (
@@ -967,7 +1016,7 @@ export default function AdminPage() {
                         : `/api/assets/${article.thumbnailKey}`
                       : null,
                   );
-                  setRightTab('preview');
+                  setRightTab('check');
                 }}
               />
             </Suspense>

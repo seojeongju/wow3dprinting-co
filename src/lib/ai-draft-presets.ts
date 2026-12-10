@@ -1,8 +1,11 @@
-/** AI 기사 초안 — 분량·깊이 옵션 (프롬프트용) */
+/** AI 기사 초안 — 분량·깊이·톤 옵션 (프롬프트용) */
 
 export type ArticleLengthPreset = 'xs' | 'short' | 'medium' | 'long' | 'deep' | 'custom';
 
 export type ArticleDepthPreset = 'compact' | 'standard' | 'deep';
+
+/** 속보 / 해설 / 제품발표 / 인터뷰 요약 */
+export type ArticleTonePreset = 'breaking' | 'analysis' | 'product' | 'interview';
 
 const LENGTH_LABELS: Record<ArticleLengthPreset, string> = {
   xs: '초단신 (~200–350자)',
@@ -19,6 +22,13 @@ const DEPTH_LABELS: Record<ArticleDepthPreset, string> = {
   deep: '탄탄한 전개 (맥락·의미·한계)',
 };
 
+const TONE_LABELS: Record<ArticleTonePreset, string> = {
+  breaking: '속보 (사실·속도)',
+  analysis: '해설 (맥락·의미)',
+  product: '제품발표 (스펙·차별점)',
+  interview: '인터뷰 요약 (발언·포인트)',
+};
+
 export function articleLengthPresetLabel(p: ArticleLengthPreset): string {
   return LENGTH_LABELS[p] ?? LENGTH_LABELS.medium;
 }
@@ -27,18 +37,23 @@ export function articleDepthPresetLabel(p: ArticleDepthPreset): string {
   return DEPTH_LABELS[p] ?? DEPTH_LABELS.standard;
 }
 
+export function articleTonePresetLabel(p: ArticleTonePreset): string {
+  return TONE_LABELS[p] ?? TONE_LABELS.breaking;
+}
+
 export function clampCustomArticleChars(n: number): number {
   if (!Number.isFinite(n)) return 1200;
   return Math.min(8000, Math.max(200, Math.round(n)));
 }
 
 /**
- * 시스템 프롬프트에 붙일 분량·구조·깊이 지시 (고정 스키마 설명과 함께 씀)
+ * 시스템 프롬프트에 붙일 분량·구조·깊이·톤 지시 (고정 스키마 설명과 함께 씀)
  */
 export function buildArticleDraftOptionInstructions(
   length: ArticleLengthPreset,
   customChars: number | undefined,
-  depth: ArticleDepthPreset
+  depth: ArticleDepthPreset,
+  tone: ArticleTonePreset = 'breaking',
 ): string {
   const n = clampCustomArticleChars(customChars ?? 1200);
 
@@ -105,5 +120,33 @@ export function buildArticleDraftOptionInstructions(
       break;
   }
 
-  return `[이번 생성 옵션 — 반드시 반영]\n${lengthParts.join('\n')}\n${depthParts.join('\n')}`;
+  const toneParts: string[] = [];
+  switch (tone) {
+    case 'analysis':
+      toneParts.push(
+        '톤: 해설 기사. 배경·산업 맥락·의미를 분명히. 속보식 단문보다 논리 전개.',
+        '소제목 예: 배경, 핵심 변화, 시장 영향, 남은 과제.',
+      );
+      break;
+    case 'product':
+      toneParts.push(
+        '톤: 제품·솔루션 발표 기사. 스펙·적용 분야·차별점·출시/공급 정보를 구조화.',
+        '광고 문구·과장 수식어 금지. 확인된 사양만.',
+      );
+      break;
+    case 'interview':
+      toneParts.push(
+        '톤: 인터뷰·발언 요약. 핵심 인용을 짧게 구분하고, 발언자·맥락을 명시.',
+        '없는 발언을 만들지 말 것. 발언이 없으면 요지 중심으로 정리.',
+      );
+      break;
+    case 'breaking':
+    default:
+      toneParts.push(
+        '톤: 속보/단신. 5W1H를 앞세우고 문장은 짧게. 부연은 최소화.',
+      );
+      break;
+  }
+
+  return `[이번 생성 옵션 — 반드시 반영]\n${lengthParts.join('\n')}\n${depthParts.join('\n')}\n${toneParts.join('\n')}`;
 }

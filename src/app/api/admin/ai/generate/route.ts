@@ -3,9 +3,12 @@ import { assertAdminAuthorized, getBindingsEnv } from '@/lib/admin-auth';
 import {
   type ArticleDepthPreset,
   type ArticleLengthPreset,
+  type ArticleTonePreset,
   buildArticleDraftOptionInstructions,
   clampCustomArticleChars,
 } from '@/lib/ai-draft-presets';
+import { buildArticleChecklist, checklistScore } from '@/lib/article-checklist';
+import { ensureHtmlContent } from '@/lib/content-format';
 import { generateArticleDraftWithFallback } from '@/lib/ai-providers';
 
 export const runtime = 'edge';
@@ -29,6 +32,8 @@ export async function POST(request: NextRequest) {
       lengthChars?: number;
       /** 서술 깊이 (기본 standard) */
       depthPreset?: string;
+      /** 톤 프리셋 (기본 breaking) */
+      tonePreset?: string;
     };
 
     const auth = assertAdminAuthorized(body.password);
@@ -50,6 +55,7 @@ export async function POST(request: NextRequest) {
       'custom',
     ]);
     const allowedDepth = new Set<ArticleDepthPreset>(['compact', 'standard', 'deep']);
+    const allowedTone = new Set<ArticleTonePreset>(['breaking', 'analysis', 'product', 'interview']);
 
     const rawLen = (body.lengthPreset || 'medium').toLowerCase();
     const lengthPreset: ArticleLengthPreset = allowedLength.has(rawLen as ArticleLengthPreset)
@@ -61,10 +67,20 @@ export async function POST(request: NextRequest) {
       ? (rawDepth as ArticleDepthPreset)
       : 'standard';
 
+    const rawTone = (body.tonePreset || 'breaking').toLowerCase();
+    const tonePreset: ArticleTonePreset = allowedTone.has(rawTone as ArticleTonePreset)
+      ? (rawTone as ArticleTonePreset)
+      : 'breaking';
+
     const lengthChars =
       lengthPreset === 'custom' ? clampCustomArticleChars(Number(body.lengthChars)) : undefined;
 
-    const optionBlock = buildArticleDraftOptionInstructions(lengthPreset, lengthChars, depthPreset);
+    const optionBlock = buildArticleDraftOptionInstructions(
+      lengthPreset,
+      lengthChars,
+      depthPreset,
+      tonePreset,
+    );
 
     const env = getBindingsEnv() as Record<string, unknown>;
 
@@ -108,6 +124,13 @@ title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [�
     const { title, slug, content, excerpt, keywords, usedProvider } =
       await generateArticleDraftWithFallback(env, systemInstruction, userText);
 
+    const checklist = buildArticleChecklist({
+      title,
+      excerpt: excerpt || '',
+      keywords: keywords || '',
+      content: ensureHtmlContent(content || ''),
+    });
+
     return NextResponse.json({
       success: true,
       title,
@@ -116,6 +139,9 @@ title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [�
       excerpt: excerpt || undefined,
       keywords: keywords || undefined,
       provider: usedProvider,
+      checklist,
+      checklistScore: checklistScore(checklist),
+      tonePreset,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '기사 생성 중 오류가 발생했습니다.';
