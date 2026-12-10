@@ -20,8 +20,11 @@ import {
   X,
   Eye,
   Type,
-  Loader2
+  Loader2,
+  Search,
+  Tags
 } from 'lucide-react';
+import { autoExcerptFromContent, ensureHtmlContent, toSeoSlug } from '@/lib/content-format';
 
 const TiptapEditor = dynamic(() => import('@/components/TiptapEditor'), { 
   ssr: false,
@@ -41,6 +44,7 @@ const DocumentUploader = dynamic(() => import('@/components/DocumentUploader'), 
 interface Category {
   id: number;
   name: string;
+  slug?: string;
 }
 
 export default function AdminPage() {
@@ -50,9 +54,11 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [articles, setArticles] = useState<any[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [activeTab, setActiveTab] = useState<'all' | 'draft'>('all');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [clearThumbnail, setClearThumbnail] = useState(false);
   
   // 페이지네이션 상태
   const [currentPage, setCurrentPage] = useState(1);
@@ -70,24 +76,30 @@ export default function AdminPage() {
     status: 'draft',
     password: '',
     thumbnailKey: '',
+    categoryId: '',
+    excerpt: '',
+    seoKeywords: '',
   });
 
   // 수정용 기사 데이터 로드
   const handleLoadForEdit = (item: any) => {
     setEditingId(item.id);
+    setClearThumbnail(false);
     setFormData({
       title: item.title,
       slug: item.slug,
       content: item.content,
       status: item.status,
-      password: formData.password, // 패스워드는 유지
+      password: formData.password,
       thumbnailKey: item.thumbnailKey || '',
+      categoryId: item.categoryId ? String(item.categoryId) : '',
+      excerpt: item.excerpt || '',
+      seoKeywords: item.seoKeywords || '',
     });
     setThumbnailPreview(item.thumbnailKey ? (item.thumbnailKey.startsWith('http') || item.thumbnailKey.startsWith('//') ? item.thumbnailKey : `/api/assets/${item.thumbnailKey}`) : null);
     setPublishToTimes(item.targetSites === 'times' || item.targetSites === 'both');
     setPublishToWow3d(item.targetSites === 'wow3d' || item.targetSites === 'both');
     
-    // 상단 폼으로 스크롤
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -99,6 +111,7 @@ export default function AdminPage() {
   // 수정 취소
   const handleCancelEdit = () => {
     setEditingId(null);
+    setClearThumbnail(false);
     setFormData({
       title: '',
       slug: '',
@@ -106,10 +119,28 @@ export default function AdminPage() {
       status: 'draft',
       password: formData.password,
       thumbnailKey: '',
+      categoryId: '',
+      excerpt: '',
+      seoKeywords: '',
     });
     setThumbnailFile(null);
     setThumbnailPreview(null);
   };
+
+  const fetchCategories = useCallback(async () => {
+    try {
+      const res = await fetch('/api/categories');
+      if (!res.ok) return;
+      const data = (await res.json()) as { success?: boolean; categories?: Category[] };
+      if (data.success && data.categories) setCategories(data.categories);
+    } catch (err) {
+      console.error('Fetch categories error:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCategories();
+  }, [fetchCategories]);
 
   // 기사 목록 불러오기 (비밀번호 미설정 환경에서도 동작)
   const fetchArticles = useCallback(async () => {
@@ -173,20 +204,19 @@ export default function AdminPage() {
   const handleClearThumbnail = () => {
     setThumbnailFile(null);
     setThumbnailPreview(null);
+    setClearThumbnail(true);
     setFormData(prev => ({ ...prev, thumbnailKey: '' }));
   };
 
-  // 카테고리 로딩 로직 삭제 (사용 안함)
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-
-    // 제목 입력 시 슬러그 자동 생성 (영어 소문자/숫자 및 하이픈 전환, 한국어는 인코딩 됨)
-    if (name === 'title' && !formData.slug) {
-      const autoSlug = value.toLowerCase().replace(/[^a-z0-9가-힣]+/g, '-').replace(/(^-|-$)+/g, '');
-      setFormData((prev) => ({ ...prev, slug: autoSlug }));
-    }
+    setFormData((prev) => {
+      const next = { ...prev, [name]: value };
+      if (name === 'title' && !prev.slug) {
+        next.slug = toSeoSlug(value) || prev.slug;
+      }
+      return next;
+    });
   };
 
   // 에디터 내용 동기화
@@ -276,20 +306,30 @@ export default function AdminPage() {
       }
       
       data.append('title', formData.title);
-      data.append('slug', formData.slug);
-      data.append('content', formData.content);
+      data.append('slug', formData.slug || toSeoSlug(formData.title) || `article-${Date.now()}`);
+      data.append('content', ensureHtmlContent(formData.content));
       data.append('status', formData.status);
       data.append('password', formData.password);
+      data.append('excerpt', formData.excerpt || autoExcerptFromContent(formData.content));
+      data.append('seoKeywords', formData.seoKeywords);
+      if (formData.categoryId) data.append('categoryId', formData.categoryId);
 
-      // 게시 대상 사이트 결정
+      // 게시 대상 사이트 (미선택 시 both 유지하지 않고 경고)
+      if (!publishToTimes && !publishToWow3d) {
+        setError('게시 대상 사이트를 하나 이상 선택하세요.');
+        setSubmitting(false);
+        return;
+      }
       let targetSites = 'both';
       if (publishToTimes && !publishToWow3d) targetSites = 'times';
       if (!publishToTimes && publishToWow3d) targetSites = 'wow3d';
-      if (!publishToTimes && !publishToWow3d) targetSites = 'both'; // 둘 다 비선택 시 기본값
       data.append('targetSites', targetSites);
 
       if (thumbnailFile) {
         data.append('thumbnail', thumbnailFile);
+      }
+      if (clearThumbnail && !thumbnailFile) {
+        data.append('clearThumbnail', '1');
       }
 
       const res = await fetch('/api/admin/articles', {
@@ -344,15 +384,18 @@ export default function AdminPage() {
           onApply={(data) => {
             setFormData((prev) => ({
               ...prev,
-              title: data.title,
-              slug: data.slug,
-              content: data.content,
+              title: data.title || prev.title,
+              slug: data.slug || toSeoSlug(data.title) || prev.slug,
+              content: ensureHtmlContent(data.content || ''),
+              excerpt: data.excerpt || autoExcerptFromContent(data.content || '') || prev.excerpt,
+              seoKeywords: data.keywords || prev.seoKeywords,
             }));
           }}
           onAppendContent={(text) => {
+            const chunk = ensureHtmlContent(text);
             setFormData((prev) => ({
               ...prev,
-              content: prev.content ? `${prev.content.trimEnd()}\n\n${text}` : text,
+              content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
             }));
           }}
         />
@@ -415,12 +458,66 @@ export default function AdminPage() {
               <option value="published">공개 (Published)</option>
             </select>
           </div>
+          <div className="grid gap-2">
+            <label className="text-sm font-bold flex items-center gap-2">
+              <Layers className="w-4 h-4 text-primary" />
+              카테고리 (SEO 토픽)
+            </label>
+            <select
+              name="categoryId"
+              value={formData.categoryId}
+              onChange={handleChange}
+              className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none"
+            >
+              <option value="">선택 안 함</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* SEO / AEO / GEO 메타 */}
+        <div className="grid gap-4 p-4 bg-emerald-50/50 border border-emerald-200/60 rounded-xl">
+          <div className="flex items-center gap-2 text-emerald-800">
+            <Search className="w-4 h-4" />
+            <span className="text-sm font-black">SEO · AEO · GEO 메타</span>
+          </div>
+          <div className="grid gap-2">
+            <label className="text-sm font-bold">메타 설명 (excerpt) — 검색·AI 요약용 120~155자</label>
+            <textarea
+              name="excerpt"
+              value={formData.excerpt}
+              onChange={handleChange}
+              rows={2}
+              maxLength={180}
+              placeholder="핵심 사실을 담은 요약. 비우면 본문 앞부분으로 자동 생성됩니다."
+              className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none text-sm"
+            />
+            <p className="text-[10px] text-muted-foreground text-right">{formData.excerpt.length}/155 권장</p>
+          </div>
+          <div className="grid gap-2">
+            <label className="text-sm font-bold flex items-center gap-2">
+              <Tags className="w-4 h-4" />
+              키워드 (쉼표 구분)
+            </label>
+            <input
+              type="text"
+              name="seoKeywords"
+              value={formData.seoKeywords}
+              onChange={handleChange}
+              placeholder="3D 프린팅, 적층제조, SLM, ..."
+              className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none text-sm"
+            />
+          </div>
         </div>
 
         {/* 게시 대상 사이트 선택 */}
         <div className="grid gap-3 p-4 bg-primary/5 border border-primary/20 rounded-xl">
-          <label className="text-sm font-black text-primary">📡 게시 대상 사이트</label>
-          <p className="text-xs text-muted-foreground">기사를 게시할 사이트를 선택하세요. 기본값은 두 사이트 동시 게시입니다.</p>
+          <label className="text-sm font-black text-primary">게시 대상 사이트</label>
+          <p className="text-xs text-muted-foreground">최소 1개 이상 선택하세요.</p>
           <div className="flex flex-col gap-3">
             <label className="flex items-center gap-3 cursor-pointer group">
               <input
@@ -449,7 +546,7 @@ export default function AdminPage() {
             </label>
           </div>
           <div className="text-[10px] font-bold text-muted-foreground/60 pt-1 border-t">
-            현재 선택: {publishToTimes && publishToWow3d ? '양쪽 동시 게시' : publishToTimes ? '3D프린팅타임즈만' : publishToWow3d ? '와우3D프린팅타임즈만' : '선택 없음 (동시 게시 처리)'}
+            현재 선택: {publishToTimes && publishToWow3d ? '양쪽 동시 게시' : publishToTimes ? '3D프린팅타임즈만' : publishToWow3d ? '와우3D프린팅타임즈만' : '선택 없음'}
           </div>
         </div>
 
@@ -500,9 +597,11 @@ export default function AdminPage() {
         <Suspense fallback={<div className="h-[80px] w-full bg-primary/5 animate-pulse rounded-2xl" />}>
           <DocumentUploader 
             onExtract={(text) => {
+              const chunk = ensureHtmlContent(text);
               setFormData(prev => ({
                 ...prev,
-                content: prev.content ? `${prev.content.trimEnd()}\n\n${text}` : text
+                content: prev.content ? `${prev.content.trimEnd()}\n${chunk}` : chunk,
+                excerpt: prev.excerpt || autoExcerptFromContent(chunk),
               }));
             }} 
           />
@@ -517,11 +616,12 @@ export default function AdminPage() {
             <Suspense fallback={<div className="h-[600px] w-full bg-muted animate-pulse rounded-[2.5rem]" />}>
               <TiptapEditor 
                 content={formData.content} 
-                onChange={handleEditorChange} 
+                onChange={handleEditorChange}
+                adminPassword={formData.password}
               />
             </Suspense>
             <p className="text-[10px] text-muted-foreground italic mt-2">
-              * 상단 툴바를 이용해 사진, 동영상, 인용구 등을 삽입할 수 있습니다. 이미지는 클릭하여 정렬 및 크기 조절이 가능합니다.
+              * H2 소제목·링크·이미지 alt는 SEO/AEO에 반영됩니다. AI 초안은 HTML로 변환되어 에디터에 들어갑니다.
             </p>
           </div>
         </div>

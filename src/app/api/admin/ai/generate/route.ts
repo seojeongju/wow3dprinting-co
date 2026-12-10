@@ -74,23 +74,19 @@ export async function POST(request: NextRequest) {
         )
         .join('\n\n') || '';
 
-    const systemInstruction = `당신은 3D 프린팅·제조·로봇 분야 전문 신문(기술면) 편집자입니다.
-출력은 반드시 **제목(title 필드) + 본문(content 필드)** 의 역할이 분리된 구조여야 합니다.
+    const systemInstruction = `당신은 3D 프린팅·제조·로봇 분야 전문 신문(기술면) 편집자이자 SEO·AEO·GEO 최적화 담당입니다.
+출력 JSON 키: title, slug, content, excerpt, keywords.
 
-[1] 제목 — JSON의 title
-- 신문 헤드라인 한 줄. 간결·정보 밀도. 광고문구·과장 지양.
-
-[2] 본문 — JSON의 content (Markdown, 아래 순서를 정확히 지킬 것)
-- content 안에 기사 제목을 #/## 로 다시 쓰지 마세요. 제목은 title에만 있습니다.
-- (A) **리드**: 맨 위에 ## 없이 평문 단락만 1~2개. 5W1H 핵심, 뉴스체.
-- (B) **소제목 + 기사 내용** 블록을 최소 2개(권장 3~4개) 연속으로 둡니다. 각 블록 형식:
-  - 한 줄: ## (공백)소제목문구
-  - 빈 줄
-  - 그 아래: 해당 소제목에 대한 **기사 내용**(서술형 문단 1개 이상). 이 부분이 본문입니다.
-- 소제목은 모두 같은 레벨의 ## 만 사용. ### 은 필요할 때만 소수.
-- 소제목 아래를 불릿·번호 목록만으로 채우지 마세요. 반드시 서술 문단을 포함하세요.
-- 톤: 객관적 뉴스체. 에세이·강의록·PPT 목차형 금지.
-- 기술 용어 정확히(예: SLM은 선택적 레이저 융합 금속 적층). 사실과 전망 구분. 없는 수치·인용·고유명사 생성 금지.
+[1] title — 신문 헤드라인 한 줄. 간결·정보 밀도. 과장 지양.
+[2] slug — 영문 소문자·숫자·하이픈만.
+[3] excerpt — 검색/AI 요약용 120~155자. 핵심 사실 포함.
+[4] keywords — 쉼표 구분 핵심어 5~8개.
+[5] content — Markdown 본문
+- content 안에 기사 제목을 #/## 로 다시 쓰지 마세요.
+- (A) 리드: ## 없이 평문 단락 1~2개. 5W1H.
+- (B) ## 소제목 + 서술 문단 블록 최소 2개(권장 3~4). 그중 1개는 질문형(끝에 ?) 권장.
+- 말미에 참고 자료가 있으면 ## 참고 자료 아래에 마크다운 링크 2~5개.
+- 톤: 객관적 뉴스체. 없는 수치·인용·고유명사 생성 금지.
 
 ${optionBlock}`;
 
@@ -99,35 +95,18 @@ ${optionBlock}`;
 참고 자료:
 ${searchContext || '(참고 자료 없음 — 주제에 맞는 일반적인 구조의 초안을 작성하세요.)'}
 
-아래 예시와 같은 **패턴**으로 title, slug, content를 채우세요 (예시 문구는 복사하지 말고 주제에 맞게 새로 작성).
+title, slug, content, excerpt, keywords를 주제에 맞게 작성하세요. [이번 생성 옵션]을 우선 적용하세요.`;
 
-예시 content 패턴:
----
-(리드 단락 한두 개 — 앞에 ## 없음)
-
-## 첫 번째 소제목
-이 소제목에 대한 기사 내용을 서술형으로 여러 문장으로 씁니다.
-
-## 두 번째 소제목
-배경·의미·영향 등을 문단으로 씁니다.
-
-## 세 번째 소제목
-필요 시 네 번째 ## 블록까지 이어갑니다.
----
-
-위 [이번 생성 옵션]의 분량·구조·서술 깊이를 반드시 우선 적용하세요.`;
-
-    const { title, slug, content, usedProvider } = await generateArticleDraftWithFallback(
-      env,
-      systemInstruction,
-      userText
-    );
+    const { title, slug, content, excerpt, keywords, usedProvider } =
+      await generateArticleDraftWithFallback(env, systemInstruction, userText);
 
     return NextResponse.json({
       success: true,
       title,
       slug,
       content,
+      excerpt: excerpt || undefined,
+      keywords: keywords || undefined,
       provider: usedProvider,
     });
   } catch (error: unknown) {

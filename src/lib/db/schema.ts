@@ -20,7 +20,12 @@ export const articles = sqliteTable('articles', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   title: text('title').notNull(),
   slug: text('slug').notNull().unique(),
-  content: text('content').notNull(), // Markdown format
+  /** TipTap HTML 본문 (레거시 Markdown도 렌더러에서 호환) */
+  content: text('content').notNull(),
+  /** SEO 메타 설명 (비우면 본문 앞부분 자동) */
+  excerpt: text('excerpt'),
+  /** SEO/AEO 키워드 (쉼표 구분) */
+  seoKeywords: text('seo_keywords'),
   categoryId: integer('category_id').references(() => categories.id),
   authorId: text('author_id').notNull().references(() => users.id),
   thumbnailKey: text('thumbnail_key'), // R2 object key

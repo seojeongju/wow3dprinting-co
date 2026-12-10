@@ -8,11 +8,13 @@ import { isAdmin as checkIsAdmin } from "@/lib/auth_edge";
 import ArticleEditor from "@/components/ArticleEditor";
 import ArticleView from "@/components/ArticleView";
 import { stripHtmlAndMarkdown } from "@/lib/text-utils";
+import { normalizeKeywords } from "@/lib/content-format";
 import {
   buildArticleUrl,
   buildBreadcrumbJsonLd,
   buildFaqJsonLdFromContent,
   buildNewsArticleJsonLd,
+  extractCitationUrls,
   getSiteContext,
   isArticleVisibleOnSite,
   resolveAssetUrl,
@@ -91,19 +93,22 @@ export async function generateMetadata({
 
   const rawContent =
     typeof data.article.content === "string" ? data.article.content : "";
-  const cleanDescription = stripHtmlAndMarkdown(rawContent).slice(0, 160);
+  const cleanDescription =
+    (data.article.excerpt && data.article.excerpt.trim()) ||
+    stripHtmlAndMarkdown(rawContent).slice(0, 160);
   const articleUrl = buildArticleUrl(baseUrl, data.article.slug);
   const alternateUrl = buildArticleUrl(alternateBaseUrl, data.article.slug);
   const imageUrl =
     resolveAssetUrl(baseUrl, data.article.thumbnailKey) || ogImage;
   const publishedDate = toValidDate(data.article.publishedAt);
   const modifiedDate = toValidDate(data.article.updatedAt) || publishedDate;
+  const customKeywords = normalizeKeywords(data.article.seoKeywords);
   const keywords = [
+    ...customKeywords,
     siteTitle,
     data.category?.name,
     "3D 프린팅",
     "적층 제조",
-    ...data.article.title.split(/\s+/).slice(0, 6),
   ].filter(Boolean) as string[];
 
   const isOnBoth = data.article.targetSites === "both";
@@ -201,26 +206,40 @@ export default async function ArticlePage({
 
   const { article, category } = data;
   const articleUrl = buildArticleUrl(baseUrl, article.slug);
-  const cleanDescription = stripHtmlAndMarkdown(article.content).slice(0, 160);
+  const cleanDescription =
+    (article.excerpt && article.excerpt.trim()) ||
+    stripHtmlAndMarkdown(article.content).slice(0, 160);
   const plainBody = stripHtmlAndMarkdown(article.content);
   const imageUrl = resolveAssetUrl(baseUrl, article.thumbnailKey) || ogImage;
   const publishedDate = toValidDate(article.publishedAt);
   const modifiedDate = toValidDate(article.updatedAt) || publishedDate;
-
-  const newsJsonLd = buildNewsArticleJsonLd({
-    title: article.title,
-    description: cleanDescription,
-    articleUrl,
-    imageUrl,
+  const articleKeywords = [
+    ...normalizeKeywords(article.seoKeywords),
     siteTitle,
-    baseUrl,
-    logoUrl: ogImage,
-    categoryName: category?.name,
-    publishedAt: publishedDate?.toISOString() ?? null,
-    modifiedAt: modifiedDate?.toISOString() ?? null,
-    articleBody: plainBody,
-    keywords: [siteTitle, category?.name, "3D 프린팅"].filter(Boolean) as string[],
-  });
+    category?.name,
+    "3D 프린팅",
+  ].filter(Boolean) as string[];
+  const citations = extractCitationUrls(article.content);
+
+  const newsJsonLd = {
+    ...buildNewsArticleJsonLd({
+      title: article.title,
+      description: cleanDescription,
+      articleUrl,
+      imageUrl,
+      siteTitle,
+      baseUrl,
+      logoUrl: ogImage,
+      categoryName: category?.name,
+      publishedAt: publishedDate?.toISOString() ?? null,
+      modifiedAt: modifiedDate?.toISOString() ?? null,
+      articleBody: plainBody,
+      keywords: articleKeywords,
+    }),
+    ...(citations.length
+      ? { citation: citations.map((url) => ({ "@type": "CreativeWork", url })) }
+      : {}),
+  };
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: siteTitle, url: baseUrl },

@@ -56,7 +56,13 @@ function shouldTryFallback(errMsg: string, httpStatus: number): boolean {
   );
 }
 
-const ARTICLE_SCHEMA_DESC = `반드시 JSON 한 덩어리만 출력하세요. 키: title(한국어 제목), slug(영문 소문자·숫자·하이픈), content(Markdown 본문).
+const ARTICLE_SCHEMA_DESC = `반드시 JSON 한 덩어리만 출력하세요. 키: title(한국어 제목), slug(영문 소문자·숫자·하이픈만), content(Markdown 본문), excerpt(메타 설명 120~155자), keywords(쉼표 구분 핵심어 5~8개).
+
+[SEO·AEO·GEO — 필수]
+- excerpt: 검색·AI 요약용. 클릭베이트·따옴표 과다 금지. 핵심 사실 1문장+맥락.
+- keywords: "3D 프린팅, 적층제조"처럼 쉼표 구분. 브랜드·기술·이슈 혼합.
+- content 말미에 "## 참고 자료" 섹션을 두고, 제공된 검색 결과가 있으면 마크다운 링크로 2~5개 출처를 적는다. 없으면 생략.
+- 가능하면 소제목 중 1개를 질문형(끝에 ?)으로 두어 FAQ/AEO에 활용한다. 예: "## 이번 발표가 시장에 미치는 영향은?"
 
 [content 고정 구조 — 위반 금지]
 - 제목은 JSON의 title 필드에만 둔다. content 맨 앞에 # 또는 ## 로 제목을 다시 쓰지 않는다.
@@ -178,14 +184,28 @@ async function geminiGenerateArticle(
   return normalizeArticleJson(text);
 }
 
-function normalizeArticleJson(text: string): { title: string; slug: string; content: string } {
-  let parsed: { title?: string; slug?: string; content?: string };
+export type ArticleDraftResult = {
+  title: string;
+  slug: string;
+  content: string;
+  excerpt?: string;
+  keywords?: string;
+};
+
+function normalizeArticleJson(text: string): ArticleDraftResult {
+  let parsed: {
+    title?: string;
+    slug?: string;
+    content?: string;
+    excerpt?: string;
+    keywords?: string | string[];
+  };
   try {
-    parsed = JSON.parse(text) as { title?: string; slug?: string; content?: string };
+    parsed = JSON.parse(text) as typeof parsed;
   } catch {
     const m = text.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('AI 응답이 올바른 JSON이 아닙니다.');
-    parsed = JSON.parse(m[0]) as { title?: string; slug?: string; content?: string };
+    parsed = JSON.parse(m[0]) as typeof parsed;
   }
   const title = String(parsed.title || '').trim();
   const slug = String(parsed.slug || '')
@@ -193,10 +213,20 @@ function normalizeArticleJson(text: string): { title: string; slug: string; cont
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-|-$/g, '');
   const content = String(parsed.content || '').trim();
+  const excerpt = String(parsed.excerpt || '').trim().slice(0, 160);
+  const keywords = Array.isArray(parsed.keywords)
+    ? parsed.keywords.map(String).join(', ')
+    : String(parsed.keywords || '').trim();
   if (!title || !content) {
     throw new Error('생성된 초안에 제목 또는 본문이 비어 있습니다.');
   }
-  return { title, slug: slug || `article-${Date.now()}`, content };
+  return {
+    title,
+    slug: slug || `article-${Date.now()}`,
+    content,
+    ...(excerpt ? { excerpt } : {}),
+    ...(keywords ? { keywords } : {}),
+  };
 }
 
 /**
@@ -206,7 +236,7 @@ export async function generateArticleDraftWithFallback(
   env: Record<string, unknown>,
   systemInstruction: string,
   userText: string
-): Promise<{ title: string; slug: string; content: string; usedProvider: AiBackend }> {
+): Promise<ArticleDraftResult & { usedProvider: AiBackend }> {
   const order = providerOrder(env);
   if (order.length === 0) {
     throw new Error(

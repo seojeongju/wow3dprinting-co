@@ -209,25 +209,40 @@ export function buildNewsArticleJsonLd(opts: {
   };
 }
 
-/** 본문에서 FAQ 후보(Q/A 패턴)를 추출해 AEO용 FAQPage 생성 */
+/** 본문(HTML 또는 Markdown)에서 FAQ 후보 추출 → AEO/GEO FAQPage */
 export function buildFaqJsonLdFromContent(content: string, pageUrl: string) {
   if (!content) return null;
 
-  const plain = content
-    .replace(/```[\s\S]*?```/g, "")
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, "");
-
   const qaPairs: Array<{ q: string; a: string }> = [];
 
-  // ## 질문? 형태 또는 Q. / A. 패턴
-  const headingQa = plain.matchAll(
-    /(?:^|\n)##\s*([^\n]{8,120}\?)\s*\n+([\s\S]*?)(?=\n##\s|$)/g,
+  // HTML: <h2>질문?</h2> 다음 단락
+  const htmlQa = content.matchAll(
+    /<h2[^>]*>\s*([^<]{6,140}\?)\s*<\/h2>\s*([\s\S]*?)(?=<h2\b|$)/gi,
   );
-  for (const match of headingQa) {
-    const q = match[1]?.trim();
-    const a = match[2]?.replace(/[#>*_`]/g, " ").replace(/\s+/g, " ").trim();
+  for (const match of htmlQa) {
+    const q = match[1]?.replace(/\s+/g, " ").trim();
+    const a = match[2]
+      ?.replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     if (q && a && a.length > 20) qaPairs.push({ q, a: a.slice(0, 500) });
     if (qaPairs.length >= 6) break;
+  }
+
+  // Markdown: ## 질문?
+  if (qaPairs.length < 2) {
+    const plain = content
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, "");
+    const headingQa = plain.matchAll(
+      /(?:^|\n)##\s*([^\n]{6,140}\?)\s*\n+([\s\S]*?)(?=\n##\s|$)/g,
+    );
+    for (const match of headingQa) {
+      const q = match[1]?.trim();
+      const a = match[2]?.replace(/[#>*_`]/g, " ").replace(/\s+/g, " ").trim();
+      if (q && a && a.length > 20) qaPairs.push({ q, a: a.slice(0, 500) });
+      if (qaPairs.length >= 6) break;
+    }
   }
 
   if (qaPairs.length < 2) return null;
@@ -245,4 +260,19 @@ export function buildFaqJsonLdFromContent(content: string, pageUrl: string) {
     })),
     url: pageUrl,
   };
+}
+
+/** GEO: 인용·출처 힌트용 citation 목록 (본문 a[href] 추출) */
+export function extractCitationUrls(content: string, limit = 8) {
+  if (!content) return [] as string[];
+  const urls = new Set<string>();
+  for (const m of content.matchAll(/href=["'](https?:\/\/[^"']+)["']/gi)) {
+    if (m[1]) urls.add(m[1]);
+    if (urls.size >= limit) break;
+  }
+  for (const m of content.matchAll(/\((https?:\/\/[^\s)]+)\)/g)) {
+    if (m[1]) urls.add(m[1]);
+    if (urls.size >= limit) break;
+  }
+  return Array.from(urls);
 }

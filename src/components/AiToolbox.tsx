@@ -22,7 +22,13 @@ type AssistAction = 'rewrite' | 'expand' | 'shorten' | 'titles' | 'lead' | 'bull
 
 interface AiToolboxProps {
   adminPassword?: string;
-  onApply: (data: { title: string; slug: string; content: string }) => void;
+  onApply: (data: {
+    title: string;
+    slug: string;
+    content: string;
+    excerpt?: string;
+    keywords?: string;
+  }) => void;
   /** 어시스턴트 결과를 기사 본문 끝에 이어 붙이기 */
   onAppendContent?: (text: string) => void;
 }
@@ -112,6 +118,8 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
         title?: string;
         slug?: string;
         content?: string;
+        excerpt?: string;
+        keywords?: string;
         message?: string;
       };
       if (!res.ok || !data.success) {
@@ -121,8 +129,10 @@ export default function AiToolbox({ adminPassword = '', onApply, onAppendContent
         title: data.title ?? '',
         slug: data.slug ?? '',
         content: data.content ?? '',
+        excerpt: data.excerpt,
+        keywords: data.keywords,
       });
-      alert('AI가 기사 초안을 폼에 채워 넣었습니다. 검토 후 등록하세요.');
+      alert('AI가 SEO 메타·본문 초안을 폼에 채웠습니다. 검토 후 등록하세요.');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '기사 생성 중 오류가 발생했습니다.');
     } finally {

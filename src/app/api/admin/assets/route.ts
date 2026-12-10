@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
-import { getSessionUser } from '@/lib/auth_edge';
+import { assertAdminOrPassword } from '@/lib/admin-auth';
 export const runtime = 'edge';
 
 /**
  * 자산 업로드 (POST) - R2 Storage 연동
+ * 세션(admin/editor) 또는 ADMIN_PASSWORD로 인증
  */
 export async function POST(request: NextRequest) {
   try {
-    const user = await getSessionUser();
-
-    // 1. 권한 확인 (관리자/편집자만 업로드 가능)
-    if (!user || (user.role !== 'admin' && user.role !== 'editor')) {
-      return NextResponse.json({ message: '관리자 권한이 필요합니다.' }, { status: 403 });
+    const formData = await request.formData();
+    const password = formData.get('password') as string | null;
+    const auth = await assertAdminOrPassword(password);
+    if (!auth.ok) {
+      return NextResponse.json({ message: auth.message }, { status: 403 });
     }
 
-    const formData = await request.formData();
     const file = formData.get('file') as File | null;
 
     if (!file) {

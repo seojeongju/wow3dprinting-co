@@ -24,25 +24,45 @@ export async function PATCH(
       return NextResponse.json({ message: '권한이 없습니다.' }, { status: 403 });
     }
 
-    const body = await request.json() as any;
+    const body = await request.json() as {
+      title?: string;
+      content?: string;
+      status?: string;
+      slug?: string;
+      thumbnailKey?: string | null;
+      excerpt?: string | null;
+      seoKeywords?: string | null;
+      categoryId?: number | null;
+      targetSites?: string;
+    };
     const db = getDb();
-    const context = getRequestContext() as any;
+    const context = getRequestContext() as { env: { MEDIA: R2Bucket } };
     const env = context.env;
 
     // 2. 기존 기사 정보 조회 (섬네일 변경 확인용)
     const oldArticle = await db.select().from(articles).where(eq(articles.id, articleId)).get();
+    if (!oldArticle) {
+      return NextResponse.json({ message: '기사를 찾을 수 없습니다.' }, { status: 404 });
+    }
 
     // 3. 데이터 업데이트 준비
-    const updateData: any = {
+    const updateData: Record<string, unknown> = {
       title: body.title,
       content: body.content,
       status: body.status,
       slug: body.slug,
-      thumbnailKey: body.thumbnailKey, // 섬네일 키 추가
+      thumbnailKey: body.thumbnailKey,
       updatedAt: new Date(),
     };
+    if (body.excerpt !== undefined) updateData.excerpt = body.excerpt;
+    if (body.seoKeywords !== undefined) updateData.seoKeywords = body.seoKeywords;
+    if (body.categoryId !== undefined) updateData.categoryId = body.categoryId;
+    if (body.targetSites && ['times', 'wow3d', 'both'].includes(body.targetSites)) {
+      updateData.targetSites = body.targetSites;
+    }
 
-    if (body.status === 'published') {
+    // 초판 publishedAt만 설정 (재발행 시 유실 방지)
+    if (body.status === 'published' && oldArticle.status !== 'published') {
       updateData.publishedAt = new Date();
     }
 

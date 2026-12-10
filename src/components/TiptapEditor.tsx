@@ -4,6 +4,8 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Image } from '@tiptap/extension-image';
+import { Link } from '@tiptap/extension-link';
+import { Underline } from '@tiptap/extension-underline';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
@@ -18,7 +20,6 @@ import {
   Video as VideoIcon, 
   Quote, 
   Minus, 
-  MapPin, 
   Link as LinkIcon, 
   Table as TableIcon, 
   Code, 
@@ -32,7 +33,6 @@ import {
   List, 
   ListOrdered,
   Trash2,
-  Maximize,
   Undo,
   Redo
 } from 'lucide-react';
@@ -41,9 +41,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 interface TiptapEditorProps {
   content: string;
   onChange: (content: string) => void;
+  /** 미디어 업로드 시 ADMIN_PASSWORD 폴백 (세션 없을 때) */
+  adminPassword?: string;
 }
 
-export default function TiptapEditor({ content, onChange }: TiptapEditorProps) {
+export default function TiptapEditor({ content, onChange, adminPassword = '' }: TiptapEditorProps) {
   const [isHtmlMode, setIsHtmlMode] = useState(false);
   const [htmlContent, setHtmlContent] = useState(content);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -58,11 +60,19 @@ export default function TiptapEditor({ content, onChange }: TiptapEditorProps) {
         blockquote: { HTMLAttributes: { class: 'border-l-4 border-primary pl-6 py-4 my-8 bg-primary/5 rounded-r-3xl italic text-xl font-medium text-gray-700' } },
       }),
       Image.configure({
-        allowBase64: true,
+        allowBase64: false,
         HTMLAttributes: {
           class: 'max-w-full w-auto h-auto rounded-[2.5rem] shadow-2xl mx-auto my-12 border-8 border-white ring-1 ring-black/5 hover:scale-[1.02] transition-transform duration-500',
         },
       }),
+      Link.configure({
+        openOnClick: false,
+        HTMLAttributes: {
+          class: 'text-primary underline underline-offset-4',
+          rel: 'noopener noreferrer',
+        },
+      }),
+      Underline,
       Video.configure({
         HTMLAttributes: {
           class: 'max-w-full w-full h-auto rounded-[2.5rem] shadow-2xl mx-auto my-12 border-8 border-white ring-1 ring-black/5',
@@ -115,16 +125,22 @@ export default function TiptapEditor({ content, onChange }: TiptapEditorProps) {
     if (!file || !editor) return;
     const formData = new FormData();
     formData.append('file', file);
+    if (adminPassword) formData.append('password', adminPassword);
     try {
       const res = await fetch('/api/admin/assets', { method: 'POST', body: formData });
-      const data = await res.json() as any;
-      if (data.success) {
-        if (file.type.startsWith('image/')) editor.chain().focus().setImage({ src: data.url }).run();
-        else if (file.type.startsWith('video/')) editor.chain().focus().setVideo({ src: data.url }).run();
+      const data = await res.json() as { success?: boolean; url?: string; message?: string };
+      if (!res.ok || !data.success || !data.url) {
+        throw new Error(data.message || '업로드 실패');
+      }
+      if (file.type.startsWith('image/')) {
+        const alt = prompt('이미지 대체 텍스트(alt) — SEO·접근성', file.name.replace(/\.[^.]+$/, '')) || '';
+        editor.chain().focus().setImage({ src: data.url, alt }).run();
+      } else if (file.type.startsWith('video/')) {
+        editor.chain().focus().setVideo({ src: data.url }).run();
       }
     } catch (err) {
       console.error('Upload Error:', err);
-      alert('파일 업로드 중 오류가 발생했습니다.');
+      alert(err instanceof Error ? err.message : '파일 업로드 중 오류가 발생했습니다.');
     }
     e.target.value = '';
   };
@@ -158,7 +174,6 @@ export default function TiptapEditor({ content, onChange }: TiptapEditorProps) {
           <div className="h-10 w-px bg-gray-200 mx-2" />
           <ToolbarButton onClick={() => editor.chain().focus().toggleBlockquote().run()} icon={<Quote className="w-6 h-6" />} label="인용구" active={editor.isActive('blockquote')} />
           <ToolbarButton onClick={() => editor.chain().focus().setHorizontalRule().run()} icon={<Minus className="w-6 h-6" />} label="구분선" />
-          <ToolbarButton onClick={() => {}} icon={<MapPin className="w-6 h-6" />} label="장소" />
           <ToolbarButton onClick={setLink} icon={<LinkIcon className="w-6 h-6" />} label="링크" active={editor.isActive('link')} />
           <ToolbarButton onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} icon={<TableIcon className="w-6 h-6" />} label="표" />
           <ToolbarButton onClick={() => setIsHtmlMode(!isHtmlMode)} icon={<Code className="w-6 h-6" />} label="HTML" active={isHtmlMode} />
@@ -216,7 +231,6 @@ export default function TiptapEditor({ content, onChange }: TiptapEditorProps) {
               <button onClick={() => editor.chain().focus().setTextAlign('center').run()} className={`p-3 rounded-xl transition-all ${editor.isActive({ textAlign: 'center' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignCenter className="w-5 h-5" /></button>
               <button onClick={() => editor.chain().focus().setTextAlign('right').run()} className={`p-3 rounded-xl transition-all ${editor.isActive({ textAlign: 'right' }) ? 'bg-primary text-white shadow-lg' : 'hover:bg-gray-100 text-gray-500'}`}><AlignRight className="w-5 h-5" /></button>
               <div className="w-px h-6 bg-gray-200 mx-1" />
-              <button className="p-3 hover:bg-gray-100 rounded-xl transition-all"><Maximize className="w-5 h-5 text-gray-500" /></button>
               <button onClick={() => editor.chain().focus().deleteSelection().run()} className="p-3 hover:bg-red-50 rounded-xl transition-all text-red-500"><Trash2 className="w-5 h-5" /></button>
             </div>
           </BubbleMenu>
