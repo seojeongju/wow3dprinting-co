@@ -38,6 +38,19 @@ const ArticlePreviewPanel = dynamic(() => import('@/components/ArticlePreviewPan
   loading: () => <div className="h-[280px] w-full bg-muted animate-pulse rounded-2xl" />,
 });
 
+const ArticleVersionsPanel = dynamic(() => import('@/components/ArticleVersionsPanel'), {
+  ssr: false,
+  loading: () => <div className="h-[120px] w-full bg-muted animate-pulse rounded-2xl" />,
+});
+
+function toDatetimeLocalValue(value?: string | Date | null) {
+  if (!value) return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 interface Category {
   id: number;
   name: string;
@@ -57,7 +70,7 @@ export default function AdminPage() {
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [clearThumbnail, setClearThumbnail] = useState(false);
   const [selectionText, setSelectionText] = useState('');
-  const [rightTab, setRightTab] = useState<'ai' | 'preview'>('ai');
+  const [rightTab, setRightTab] = useState<'ai' | 'preview' | 'versions'>('ai');
   
   // 페이지네이션 상태
   const [currentPage, setCurrentPage] = useState(1);
@@ -78,6 +91,7 @@ export default function AdminPage() {
     categoryId: '',
     excerpt: '',
     seoKeywords: '',
+    scheduledAt: '',
   });
 
   // 수정용 기사 데이터 로드
@@ -88,16 +102,18 @@ export default function AdminPage() {
       title: item.title,
       slug: item.slug,
       content: item.content,
-      status: item.status,
+      status: item.status || 'draft',
       password: formData.password,
       thumbnailKey: item.thumbnailKey || '',
       categoryId: item.categoryId ? String(item.categoryId) : '',
       excerpt: item.excerpt || '',
       seoKeywords: item.seoKeywords || '',
+      scheduledAt: toDatetimeLocalValue(item.scheduledAt),
     });
     setThumbnailPreview(item.thumbnailKey ? (item.thumbnailKey.startsWith('http') || item.thumbnailKey.startsWith('//') ? item.thumbnailKey : `/api/assets/${item.thumbnailKey}`) : null);
     setPublishToTimes(item.targetSites === 'times' || item.targetSites === 'both');
     setPublishToWow3d(item.targetSites === 'wow3d' || item.targetSites === 'both');
+    setRightTab('versions');
     
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -121,9 +137,11 @@ export default function AdminPage() {
       categoryId: '',
       excerpt: '',
       seoKeywords: '',
+      scheduledAt: '',
     });
     setThumbnailFile(null);
     setThumbnailPreview(null);
+    setRightTab('ai');
   };
 
   const fetchCategories = useCallback(async () => {
@@ -312,6 +330,9 @@ export default function AdminPage() {
       data.append('excerpt', formData.excerpt || autoExcerptFromContent(formData.content));
       data.append('seoKeywords', formData.seoKeywords);
       if (formData.categoryId) data.append('categoryId', formData.categoryId);
+      if (formData.status === 'scheduled' && formData.scheduledAt) {
+        data.append('scheduledAt', new Date(formData.scheduledAt).toISOString());
+      }
 
       // 게시 대상 사이트 (미선택 시 both 유지하지 않고 경고)
       if (!publishToTimes && !publishToWow3d) {
@@ -357,7 +378,10 @@ export default function AdminPage() {
   const selectedCategoryName = categories.find((c) => String(c.id) === formData.categoryId)?.name;
 
   const filteredArticles = articles.filter((a) => {
-    const tabOk = activeTab === 'all' || a.status === 'draft';
+    const tabOk =
+      activeTab === 'all' ||
+      a.status === 'draft' ||
+      (activeTab === 'draft' && a.status === 'scheduled');
     const term = searchTerm.toLowerCase().trim();
     const searchOk =
       !term ||
@@ -458,7 +482,11 @@ export default function AdminPage() {
                 <div className="flex items-center gap-1.5 mb-1">
                   <span
                     className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
-                      item.status === 'published' ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600'
+                      item.status === 'published'
+                        ? 'bg-green-50 text-green-600'
+                        : item.status === 'scheduled'
+                          ? 'bg-blue-50 text-blue-600'
+                          : 'bg-orange-50 text-orange-600'
                     }`}
                   >
                     {item.status}
@@ -529,8 +557,22 @@ export default function AdminPage() {
               className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none"
             >
               <option value="draft">임시저장 (Draft)</option>
+              <option value="scheduled">예약 발행 (Scheduled)</option>
               <option value="published">공개 (Published)</option>
             </select>
+            {formData.status === 'scheduled' ? (
+              <div className="grid gap-1 mt-2">
+                <label className="text-xs font-bold text-muted-foreground">예약 시각</label>
+                <input
+                  type="datetime-local"
+                  name="scheduledAt"
+                  value={formData.scheduledAt}
+                  onChange={handleChange}
+                  required
+                  className="border p-2 rounded-md bg-background focus:ring-2 focus:ring-primary outline-none text-sm"
+                />
+              </div>
+            ) : null}
           </div>
           <div className="grid gap-2">
             <label className="text-sm font-bold flex items-center gap-2">
@@ -771,7 +813,9 @@ export default function AdminPage() {
                           className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${
                             item.status === 'published'
                               ? 'bg-green-50 text-green-600'
-                              : 'bg-orange-50 text-orange-600'
+                              : item.status === 'scheduled'
+                                ? 'bg-blue-50 text-blue-600'
+                                : 'bg-orange-50 text-orange-600'
                           }`}
                         >
                           {item.status}
@@ -852,6 +896,13 @@ export default function AdminPage() {
             >
               미리보기
             </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('versions')}
+              className={`flex-1 py-2 rounded-lg text-[10px] font-black ${rightTab === 'versions' ? 'bg-background shadow' : 'text-muted-foreground'}`}
+            >
+              버전
+            </button>
           </div>
 
           {rightTab === 'ai' ? (
@@ -880,7 +931,7 @@ export default function AdminPage() {
                 }}
               />
             </Suspense>
-          ) : (
+          ) : rightTab === 'preview' ? (
             <div className="rounded-2xl border bg-white p-3 min-h-[420px]">
               <Suspense fallback={<div className="h-[280px] bg-muted animate-pulse rounded-2xl" />}>
                 <ArticlePreviewPanel
@@ -892,6 +943,34 @@ export default function AdminPage() {
                 />
               </Suspense>
             </div>
+          ) : (
+            <Suspense fallback={<div className="h-[120px] bg-muted animate-pulse rounded-2xl" />}>
+              <ArticleVersionsPanel
+                articleId={editingId}
+                adminPassword={formData.password}
+                onRestored={(article) => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    title: article.title || prev.title,
+                    slug: article.slug || prev.slug,
+                    content: article.content || prev.content,
+                    excerpt: article.excerpt || prev.excerpt,
+                    seoKeywords: article.seoKeywords || prev.seoKeywords,
+                    status: article.status || prev.status,
+                    thumbnailKey: article.thumbnailKey || '',
+                    categoryId: article.categoryId ? String(article.categoryId) : '',
+                  }));
+                  setThumbnailPreview(
+                    article.thumbnailKey
+                      ? article.thumbnailKey.startsWith('http') || article.thumbnailKey.startsWith('//')
+                        ? article.thumbnailKey
+                        : `/api/assets/${article.thumbnailKey}`
+                      : null,
+                  );
+                  setRightTab('preview');
+                }}
+              />
+            </Suspense>
           )}
         </aside>
       </div>

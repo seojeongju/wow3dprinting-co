@@ -29,11 +29,33 @@ export const articles = sqliteTable('articles', {
   categoryId: integer('category_id').references(() => categories.id),
   authorId: text('author_id').notNull().references(() => users.id),
   thumbnailKey: text('thumbnail_key'), // R2 object key
-  status: text('status', { enum: ['draft', 'published'] }).default('draft'),
+  status: text('status', { enum: ['draft', 'scheduled', 'published'] }).default('draft'),
   // 게시 대상 사이트: 'times'(3D프린팅타임즈), 'wow3d'(와우3D프린팅타임즈), 'both'(동시 게시)
   targetSites: text('target_sites', { enum: ['times', 'wow3d', 'both'] }).default('both').notNull(),
+  /** 예약 발행 시각 (status=scheduled) */
+  scheduledAt: integer('scheduled_at', { mode: 'timestamp' }),
+  /** 초판 공개 시각 — 이후 개정해도 유지 */
   publishedAt: integer('published_at', { mode: 'timestamp' }),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).$onUpdate(() => new Date()),
+});
+
+/** 기사 개정 스냅샷 (최대 N개/기사, 앱에서 정리) */
+export const articleVersions = sqliteTable('article_versions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  articleId: integer('article_id')
+    .notNull()
+    .references(() => articles.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  slug: text('slug').notNull(),
+  content: text('content').notNull(),
+  excerpt: text('excerpt'),
+  seoKeywords: text('seo_keywords'),
+  status: text('status'),
+  targetSites: text('target_sites'),
+  thumbnailKey: text('thumbnail_key'),
+  categoryId: integer('category_id'),
+  note: text('note'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
 export type User = typeof users.$inferSelect;
@@ -42,3 +64,5 @@ export type Article = typeof articles.$inferSelect;
 export type NewArticle = typeof articles.$inferInsert;
 export type Category = typeof categories.$inferSelect;
 export type NewCategory = typeof categories.$inferInsert;
+export type ArticleVersion = typeof articleVersions.$inferSelect;
+export type NewArticleVersion = typeof articleVersions.$inferInsert;

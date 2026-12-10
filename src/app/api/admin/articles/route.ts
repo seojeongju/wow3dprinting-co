@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getDb } from '@/lib/db';
-import { articles } from '@/lib/db/schema';
+import { articleVersions, articles } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { assertAdminOrPassword } from '@/lib/admin-auth';
 import { autoExcerptFromContent, ensureHtmlContent, normalizeKeywords } from '@/lib/content-format';
+import {
+  extractAssetKeysFromHtml,
+  promoteDueScheduledArticles,
+  saveArticleVersion,
+} from '@/lib/article-lifecycle';
 
 export const runtime = 'edge';
 
@@ -21,6 +26,19 @@ function parseCategoryId(raw: FormDataEntryValue | null) {
   return Number.isFinite(n) ? n : null;
 }
 
+function parseStatus(raw: string | null | undefined): 'draft' | 'scheduled' | 'published' {
+  if (raw === 'published' || raw === 'scheduled' || raw === 'draft') return raw;
+  return 'draft';
+}
+
+function parseScheduledAt(raw: FormDataEntryValue | null, status: string) {
+  if (status !== 'scheduled') return null;
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
@@ -31,6 +49,8 @@ export async function GET(req: Request) {
     }
 
     const db = getDb();
+    await promoteDueScheduledArticles(db);
+
     const allArticles = await db.select().from(articles).orderBy(articles.publishedAt).all();
     const sortedArticles = allArticles.sort((a, b) => (b.id || 0) - (a.id || 0));
 
@@ -65,17 +85,27 @@ export async function DELETE(req: Request) {
     const id = parseInt(articleId, 10);
 
     const article = await db.select().from(articles).where(eq(articles.id, id)).get();
-    if (article?.thumbnailKey && !article.thumbnailKey.startsWith('http')) {
+    if (!article) {
+      return NextResponse.json({ success: false, message: '기사를 찾을 수 없습니다.' }, { status: 404 });
+    }
+
+    const assetKeys = extractAssetKeysFromHtml(article.content || '', article.thumbnailKey);
+    for (const key of assetKeys) {
       try {
-        await env.MEDIA.delete(article.thumbnailKey);
+        await env.MEDIA.delete(key);
       } catch {
         /* ignore */
       }
     }
 
+    await db.delete(articleVersions).where(eq(articleVersions.articleId, id)).run();
     await db.delete(articles).where(eq(articles.id, id)).run();
 
-    return NextResponse.json({ success: true, message: '기사가 삭제되었습니다.' });
+    return NextResponse.json({
+      success: true,
+      message: '기사가 삭제되었습니다.',
+      deletedAssets: assetKeys.length,
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '삭제 중 오류';
     return NextResponse.json({ success: false, message }, { status: 500 });
@@ -89,7 +119,7 @@ export async function PUT(req: Request) {
     const password = formData.get('password') as string | null;
     const title = formData.get('title') as string;
     const contentRaw = formData.get('content') as string;
-    const status = formData.get('status') as string;
+    const status = parseStatus(formData.get('status') as string);
     const slug = formData.get('slug') as string;
     const targetSites = parseTargetSites(formData.get('targetSites') as string | null);
     const thumbnail = formData.get('thumbnail') as File | null;
@@ -97,8 +127,16 @@ export async function PUT(req: Request) {
     const categoryId = parseCategoryId(formData.get('categoryId'));
     const excerptRaw = (formData.get('excerpt') as string) || '';
     const seoKeywordsRaw = (formData.get('seoKeywords') as string) || '';
+    const scheduledAt = parseScheduledAt(formData.get('scheduledAt'), status);
 
     if (!id) return NextResponse.json({ success: false, message: 'ID가 필요합니다.' }, { status: 400 });
+
+    if (status === 'scheduled' && !scheduledAt) {
+      return NextResponse.json(
+        { success: false, message: '예약 발행을 선택하면 예약 시각이 필요합니다.' },
+        { status: 400 },
+      );
+    }
 
     const auth = await assertAdminOrPassword(password);
     if (!auth.ok) {
@@ -115,11 +153,11 @@ export async function PUT(req: Request) {
       return NextResponse.json({ success: false, message: '기사를 찾을 수 없습니다.' }, { status: 404 });
     }
 
+    await saveArticleVersion(db, oldArticle, '수정 전 자동 스냅샷');
+
     const content = ensureHtmlContent(contentRaw || '');
-    const excerpt =
-      excerptRaw.trim() || autoExcerptFromContent(content) || null;
-    const seoKeywords =
-      normalizeKeywords(seoKeywordsRaw).join(', ') || null;
+    const excerpt = excerptRaw.trim() || autoExcerptFromContent(content) || null;
+    const seoKeywords = normalizeKeywords(seoKeywordsRaw).join(', ') || null;
 
     let thumbnailKey = oldArticle.thumbnailKey;
     if (clearThumbnail) {
@@ -154,11 +192,16 @@ export async function PUT(req: Request) {
       categoryId,
       excerpt,
       seoKeywords,
+      scheduledAt: status === 'scheduled' ? scheduledAt : null,
       updatedAt: new Date(),
     };
 
-    if (status === 'published' && oldArticle.status !== 'published') {
+    // 초판 publishedAt만 설정 — 이후 개정해도 유지
+    if (status === 'published' && !oldArticle.publishedAt) {
       updateData.publishedAt = new Date();
+    }
+    if (status === 'scheduled') {
+      // 예약 대기 중에는 publishedAt 건드리지 않음
     }
 
     await db.update(articles).set(updateData).where(eq(articles.id, articleId)).run();
@@ -178,13 +221,14 @@ export async function POST(req: Request) {
     const slug = formData.get('slug') as string;
     const contentRaw = formData.get('content') as string;
     const categoryId = parseCategoryId(formData.get('categoryId'));
-    const status = (formData.get('status') as string) || 'draft';
+    const status = parseStatus((formData.get('status') as string) || 'draft');
     const authorId = (formData.get('authorId') as string) || 'admin';
     const password = formData.get('password') as string | null;
     const targetSites = parseTargetSites(formData.get('targetSites') as string | null);
     const thumbnail = formData.get('thumbnail') as Blob | null;
     const excerptRaw = (formData.get('excerpt') as string) || '';
     const seoKeywordsRaw = (formData.get('seoKeywords') as string) || '';
+    const scheduledAt = parseScheduledAt(formData.get('scheduledAt'), status);
 
     const auth = await assertAdminOrPassword(password);
     if (!auth.ok) {
@@ -193,6 +237,13 @@ export async function POST(req: Request) {
 
     if (!title || !slug || !contentRaw) {
       return NextResponse.json({ success: false, message: '필수 필드가 누락되었습니다.' }, { status: 400 });
+    }
+
+    if (status === 'scheduled' && !scheduledAt) {
+      return NextResponse.json(
+        { success: false, message: '예약 발행을 선택하면 예약 시각이 필요합니다.' },
+        { status: 400 },
+      );
     }
 
     const content = ensureHtmlContent(contentRaw);
@@ -233,9 +284,10 @@ export async function POST(req: Request) {
       seoKeywords,
       categoryId,
       authorId,
-      status: status as 'draft' | 'published',
+      status,
       targetSites,
       thumbnailKey,
+      scheduledAt: status === 'scheduled' ? scheduledAt : null,
       publishedAt: status === 'published' ? new Date() : null,
     };
 
@@ -243,7 +295,10 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: '기사가 성공적으로 등록되었습니다.',
+      message:
+        status === 'scheduled'
+          ? '기사가 예약 발행으로 등록되었습니다.'
+          : '기사가 성공적으로 등록되었습니다.',
       article: result,
     });
   } catch (error: unknown) {

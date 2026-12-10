@@ -29,6 +29,13 @@
       "when": 1765329000000,
       "tag": "0003_add_seo_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1765329600000,
+      "tag": "0004_schedule_versions",
+      "breakpoints": true
     }
   ]
 }

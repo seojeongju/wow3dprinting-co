@@ -57,6 +57,8 @@ export async function generateMetadata({
 async function getLatestArticles(page: number = 1, siteId: 'times' | 'wow3d' = 'times') {
   try {
     const db = getDb();
+    const { promoteDueScheduledArticles } = await import('@/lib/article-lifecycle');
+    await promoteDueScheduledArticles(db);
     const siteFilter = siteId === 'wow3d'
       ? or(eq(articles.targetSites, 'wow3d'), eq(articles.targetSites, 'both'))
       : or(eq(articles.targetSites, 'times'), eq(articles.targetSites, 'both'));

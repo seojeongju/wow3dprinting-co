@@ -34,6 +34,8 @@ export async function GET(request: Request) {
 
   try {
     const db = getDb();
+    const { promoteDueScheduledArticles } = await import("@/lib/article-lifecycle");
+    await promoteDueScheduledArticles(db);
 
     const siteArticles = await db
       .select()
