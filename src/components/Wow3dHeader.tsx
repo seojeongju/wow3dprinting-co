@@ -113,10 +113,20 @@ export default async function Wow3dHeader() {
               </Link>
             )}
             {isAdmin ? (
-              <Link href="/admin" className="w3-button hidden sm:inline-flex gap-2 px-3.5 py-2 text-sm">
-                <PlusCircle className="h-4 w-4" />
-                기사 작성
-              </Link>
+              <>
+                <Link
+                  href="/admin/account"
+                  aria-label="계정 설정"
+                  title="계정 설정 · 비밀번호 변경"
+                  className="rounded-lg p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                >
+                  <UserCog className="h-6 w-6" />
+                </Link>
+                <Link href="/admin" className="w3-button hidden sm:inline-flex gap-2 px-3.5 py-2 text-sm">
+                  <PlusCircle className="h-4 w-4" />
+                  기사 작성
+                </Link>
+              </>
             ) : (
               <Link
                 href="/admin/login"
@@ -152,6 +162,13 @@ export default async function Wow3dHeader() {
                     <li>
                       <Link href="/admin/stats" className="block py-3.5 text-base font-semibold text-foreground">
                         방문 통계
+                      </Link>
+                    </li>
+                  )}
+                  {isAdmin && (
+                    <li>
+                      <Link href="/admin/account" className="block py-3.5 text-base font-semibold text-foreground">
+                        계정 설정 · 비밀번호 변경
                       </Link>
                     </li>
                   )}

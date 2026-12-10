@@ -130,6 +130,11 @@ export default async function Header() {
                 기사 작성
               </Link>
             )}
+            {isAdmin && (
+              <Link href="/admin/account" aria-label="계정 설정" title="계정 설정 · 비밀번호 변경" className="p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl transition-colors">
+                <UserCog className="w-6 h-6" />
+              </Link>
+            )}
             {!isAdmin && (
               <Link href="/admin/login" rel="nofollow" aria-label="관리자 로그인" title="관리자 로그인" className="p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl transition-colors">
                 <UserCog className="w-6 h-6" />
@@ -154,6 +159,13 @@ export default async function Header() {
                     <li>
                       <Link href="/admin/stats" className="block py-3.5 text-base font-bold text-foreground">
                         방문 통계
+                      </Link>
+                    </li>
+                  )}
+                  {isAdmin && (
+                    <li>
+                      <Link href="/admin/account" className="block py-3.5 text-base font-bold text-foreground">
+                        계정 설정 · 비밀번호 변경
                       </Link>
                     </li>
                   )}
