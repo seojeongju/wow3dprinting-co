@@ -21,17 +21,34 @@ export function findEnvKey(env: Record<string, unknown>, target: string): string
   return undefined;
 }
 
+export type StaffRole = 'admin' | 'editor';
+
+export type StaffAuthOk = {
+  ok: true;
+  via: 'session' | 'password';
+  role: StaffRole;
+  userId?: string;
+  name?: string;
+};
+
 /**
  * 세션(admin/editor) 또는 ADMIN_PASSWORD 중 하나로 통과.
  * ADMIN_PASSWORD가 없으면 로그인 세션만 허용한다 (무인증 개방 없음).
+ * 비밀번호 경로는 마스터 키로 취급해 admin 권한을 부여한다.
  */
 export async function assertAdminOrPassword(
   passwordFromClient?: string | null,
-): Promise<{ ok: true; via: 'session' | 'password' } | { ok: false; message: string }> {
+): Promise<StaffAuthOk | { ok: false; message: string }> {
   try {
     const user = await getSessionUser();
     if (user && (user.role === 'admin' || user.role === 'editor')) {
-      return { ok: true, via: 'session' };
+      return {
+        ok: true,
+        via: 'session',
+        role: user.role,
+        userId: user.id,
+        name: user.name,
+      };
     }
   } catch {
     // 세션 조회 실패 시 비밀번호 경로로 폴백
@@ -40,7 +57,7 @@ export async function assertAdminOrPassword(
   const env = getBindingsEnv();
   const required = env.ADMIN_PASSWORD;
   if (required && typeof passwordFromClient === 'string' && timingSafeEqual(passwordFromClient, required)) {
-    return { ok: true, via: 'password' };
+    return { ok: true, via: 'password', role: 'admin' };
   }
   return {
     ok: false,

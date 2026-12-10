@@ -3,7 +3,7 @@ import { getDb } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
-import { AUTH_COOKIE_NAME, getSessionSecret } from '@/lib/auth_edge';
+import { AUTH_COOKIE_NAME, getSessionSecret, getSessionUser } from '@/lib/auth_edge';
 import {
   SESSION_MAX_AGE_SECONDS,
   createSessionToken,
@@ -15,6 +15,24 @@ import {
 export const runtime = 'edge';
 
 const LOGIN_FAILED = '이메일 또는 비밀번호가 일치하지 않습니다.';
+
+/** 현재 세션 스태프 정보 */
+export async function GET() {
+  try {
+    const user = await getSessionUser();
+    if (!user || (user.role !== 'admin' && user.role !== 'editor')) {
+      return NextResponse.json({ success: false, authenticated: false }, { status: 401 });
+    }
+    return NextResponse.json({
+      success: true,
+      authenticated: true,
+      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+    });
+  } catch (error) {
+    console.error('Session me error:', error);
+    return NextResponse.json({ success: false, message: '세션 조회 오류' }, { status: 500 });
+  }
+}
 
 /**
  * 로그인 로직 (POST)

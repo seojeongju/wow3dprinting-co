@@ -20,8 +20,10 @@ import { autoExcerptFromContent, ensureHtmlContent, toSeoSlug } from '@/lib/cont
 import {
   articleStatusBadgeClass,
   articleStatusLabel,
+  canPublishRole,
   type ArticleStatus,
 } from '@/lib/article-status';
+import type { StaffRole } from '@/lib/admin-auth';
 
 const TiptapEditor = dynamic(() => import('@/components/TiptapEditor'), { 
   ssr: false,
@@ -95,6 +97,8 @@ export default function AdminPage() {
     editingId: number | null;
     payload: Record<string, string>;
   } | null>(null);
+  const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
+  const [staffName, setStaffName] = useState('');
   
   // 서버 페이지네이션
   const [currentPage, setCurrentPage] = useState(1);
@@ -209,6 +213,30 @@ export default function AdminPage() {
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/auth');
+        const data = (await res.json()) as {
+          success?: boolean;
+          user?: { role?: StaffRole; name?: string };
+        };
+        if (res.ok && data.success && data.user?.role) {
+          setStaffRole(data.user.role);
+          setStaffName(data.user.name || '');
+        } else {
+          setStaffRole(null);
+          setStaffName('');
+        }
+      } catch {
+        setStaffRole(null);
+      }
+    })();
+  }, []);
+
+  // 마스터 비밀번호 입력이 있으면 UI상 공개 권한으로 취급
+  const canPublish = canPublishRole(staffRole) || Boolean(formData.password.trim());
 
   // 기사 목록 — 서버 검색·페이지네이션 (본문 미포함)
   const fetchArticles = useCallback(async () => {
@@ -489,6 +517,16 @@ export default function AdminPage() {
     const nextScheduledAt = overrides?.scheduledAt ?? formData.scheduledAt;
 
     try {
+      if (
+        !canPublish &&
+        (nextStatus === 'published' || nextStatus === 'scheduled') &&
+        nextStatus !== formData.status
+      ) {
+        setError('편집자는 공개·예약을 할 수 없습니다. 검토 요청을 사용하세요.');
+        setSubmitting(false);
+        return false;
+      }
+
       if (!publishToTimes && !publishToWow3d) {
         setError('게시 대상 사이트를 하나 이상 선택하세요.');
         setSubmitting(false);
@@ -568,6 +606,10 @@ export default function AdminPage() {
   };
 
   const approvePublish = async () => {
+    if (!canPublish) {
+      setError('공개 권한이 없습니다. 관리자 계정 또는 마스터 비밀번호가 필요합니다.');
+      return;
+    }
     if (!confirm('검토를 승인하고 바로 공개할까요?')) return;
     await persistArticle({ status: 'published', reviewNote: '' });
   };
@@ -597,6 +639,11 @@ export default function AdminPage() {
           </h1>
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground mt-1">
             목록 · 에디터 · AI / 미리보기
+            {staffRole
+              ? ` · ${staffName || staffRole} (${staffRole === 'admin' ? '관리자' : '편집자'})`
+              : formData.password
+                ? ' · 마스터 비밀번호'
+                : ' · 로그인 권장'}
             {autosaveLabel ? ` · ${autosaveLabel}` : ''}
           </p>
         </div>
@@ -827,9 +874,18 @@ export default function AdminPage() {
             >
               <option value="draft">임시저장 (Draft)</option>
               <option value="pending_review">검토 요청 (Review)</option>
-              <option value="scheduled">예약 발행 (Scheduled)</option>
-              <option value="published">공개 (Published)</option>
+              {canPublish || formData.status === 'scheduled' ? (
+                <option value="scheduled">예약 발행 (Scheduled)</option>
+              ) : null}
+              {canPublish || formData.status === 'published' ? (
+                <option value="published">공개 (Published)</option>
+              ) : null}
             </select>
+            {!canPublish ? (
+              <p className="text-[10px] text-muted-foreground mt-1">
+                편집자는 공개·예약이 제한됩니다. 작성 후「검토 요청」을 사용하세요.
+              </p>
+            ) : null}
             {formData.status === 'scheduled' ? (
               <div className="grid gap-1 mt-2">
                 <label className="text-xs font-bold text-muted-foreground">예약 시각</label>
@@ -854,25 +910,25 @@ export default function AdminPage() {
                   검토 요청
                 </button>
               )}
+              {formData.status === 'pending_review' && canPublish && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void approvePublish()}
+                  className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-[10px] font-black disabled:opacity-50"
+                >
+                  승인·공개
+                </button>
+              )}
               {formData.status === 'pending_review' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void approvePublish()}
-                    className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-[10px] font-black disabled:opacity-50"
-                  >
-                    승인·공개
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void rejectReview()}
-                    className="px-3 py-1.5 rounded-lg border border-orange-300 text-orange-700 text-[10px] font-black disabled:opacity-50"
-                  >
-                    반려
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void rejectReview()}
+                  className="px-3 py-1.5 rounded-lg border border-orange-300 text-orange-700 text-[10px] font-black disabled:opacity-50"
+                >
+                  반려
+                </button>
               )}
             </div>
             {formData.reviewNote ? (

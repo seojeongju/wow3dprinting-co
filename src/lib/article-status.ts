@@ -41,3 +41,26 @@ export function articleStatusBadgeClass(status: string | null | undefined): stri
 export function isQueueStatus(status: string) {
   return status === 'draft' || status === 'pending_review' || status === 'scheduled';
 }
+
+/** 공개·예약 가능 여부 (admin / 마스터 비밀번호) */
+export function canPublishRole(role: 'admin' | 'editor' | null | undefined) {
+  return role === 'admin';
+}
+
+/**
+ * 편집자는 공개·예약을 '새로' 걸 수 없다.
+ * 이미 공개/예약인 기사의 상태 유지(핫픽스)는 허용한다.
+ */
+export function assertPublishPermission(
+  role: 'admin' | 'editor',
+  nextStatus: ArticleStatus,
+  previousStatus?: string | null,
+): { ok: true } | { ok: false; message: string } {
+  if (role === 'admin') return { ok: true };
+  if (nextStatus !== 'published' && nextStatus !== 'scheduled') return { ok: true };
+  if (previousStatus === nextStatus) return { ok: true };
+  return {
+    ok: false,
+    message: '편집자는 공개·예약을 할 수 없습니다. 「검토 요청」 후 관리자 승인을 받으세요.',
+  };
+}

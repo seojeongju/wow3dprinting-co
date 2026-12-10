@@ -10,7 +10,7 @@ import {
   promoteDueScheduledArticles,
   saveArticleVersion,
 } from '@/lib/article-lifecycle';
-import { parseArticleStatus } from '@/lib/article-status';
+import { assertPublishPermission, parseArticleStatus } from '@/lib/article-status';
 
 export const runtime = 'edge';
 
@@ -244,6 +244,11 @@ export async function PUT(req: Request) {
       return NextResponse.json({ success: false, message: '기사를 찾을 수 없습니다.' }, { status: 404 });
     }
 
+    const publishGate = assertPublishPermission(auth.role, status, oldArticle.status);
+    if (!publishGate.ok) {
+      return NextResponse.json({ success: false, message: publishGate.message }, { status: 403 });
+    }
+
     if (!skipVersion && !autosave) {
       await saveArticleVersion(db, oldArticle, '수정 전 자동 스냅샷');
     }
@@ -344,6 +349,11 @@ export async function POST(req: Request) {
 
     if (!title || !slug || !contentRaw) {
       return NextResponse.json({ success: false, message: '필수 필드가 누락되었습니다.' }, { status: 400 });
+    }
+
+    const publishGate = assertPublishPermission(auth.role, status, null);
+    if (!publishGate.ok) {
+      return NextResponse.json({ success: false, message: publishGate.message }, { status: 403 });
     }
 
     if (status === 'scheduled' && !scheduledAt) {

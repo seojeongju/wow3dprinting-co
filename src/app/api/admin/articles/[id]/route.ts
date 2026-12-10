@@ -8,6 +8,7 @@ import {
   extractAssetKeysFromHtml,
   saveArticleVersion,
 } from '@/lib/article-lifecycle';
+import { assertPublishPermission, parseArticleStatus } from '@/lib/article-status';
 
 export const runtime = 'edge';
 
@@ -87,16 +88,30 @@ export async function PATCH(
       return NextResponse.json({ message: '기사를 찾을 수 없습니다.' }, { status: 404 });
     }
 
+    const nextStatus = body.status
+      ? parseArticleStatus(body.status)
+      : parseArticleStatus(oldArticle.status);
+    const publishGate = assertPublishPermission(
+      user.role === 'admin' ? 'admin' : 'editor',
+      nextStatus,
+      oldArticle.status,
+    );
+    if (!publishGate.ok) {
+      return NextResponse.json({ message: publishGate.message }, { status: 403 });
+    }
+
     await saveArticleVersion(db, oldArticle, '인라인 수정 전 스냅샷');
 
     const updateData: Record<string, unknown> = {
       title: body.title,
       content: body.content,
-      status: body.status,
       slug: body.slug,
       thumbnailKey: body.thumbnailKey,
       updatedAt: new Date(),
     };
+    if (body.status !== undefined) {
+      updateData.status = nextStatus;
+    }
     if (body.excerpt !== undefined) updateData.excerpt = body.excerpt;
     if (body.seoKeywords !== undefined) updateData.seoKeywords = body.seoKeywords;
     if (body.categoryId !== undefined) updateData.categoryId = body.categoryId;

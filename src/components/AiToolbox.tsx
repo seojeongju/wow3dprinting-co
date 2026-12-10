@@ -90,6 +90,7 @@ export default function AiToolbox({
   const [outline, setOutline] = useState<ArticleOutline | null>(null);
   const [headlineOptions, setHeadlineOptions] = useState<string[]>([]);
   const [cachedResearch, setCachedResearch] = useState('');
+  const [outlineApproved, setOutlineApproved] = useState(false);
 
   const pwd = () => adminPassword || undefined;
 
@@ -209,6 +210,7 @@ export default function AiToolbox({
       }
       setOutline(data.outline);
       setHeadlineOptions(data.outline.headlineOptions || []);
+      setOutlineApproved(false);
       setDraftStep('outline');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '아웃라인 생성 오류');
@@ -219,6 +221,14 @@ export default function AiToolbox({
 
   const runGenerateFromOutline = async () => {
     if (!keyword.trim() || !outline) return;
+    if (!outlineApproved) {
+      setError('아웃라인을 검토한 뒤 「승인했습니다」에 체크하세요.');
+      return;
+    }
+    if (!outline.workingTitle.trim() || outline.sections.length === 0) {
+      setError('작업 제목과 섹션을 한 개 이상 유지하세요.');
+      return;
+    }
     setIsGenerating(true);
     setError('');
     try {
@@ -358,6 +368,25 @@ export default function AiToolbox({
         .filter(Boolean);
       const sections = prev.sections.map((s, i) => (i === index ? { ...s, points } : s));
       return { ...prev, sections };
+    });
+  };
+
+  const addOutlineSection = () => {
+    setOutline((prev) => {
+      if (!prev) return prev;
+      setOutlineApproved(false);
+      return {
+        ...prev,
+        sections: [...prev.sections, { heading: '새 소제목', points: ['요점 1'], questionStyle: false }],
+      };
+    });
+  };
+
+  const removeOutlineSection = (index: number) => {
+    setOutline((prev) => {
+      if (!prev || prev.sections.length <= 1) return prev;
+      setOutlineApproved(false);
+      return { ...prev, sections: prev.sections.filter((_, i) => i !== index) };
     });
   };
 
@@ -670,9 +699,14 @@ export default function AiToolbox({
           {outline && draftStep === 'outline' && (
             <div className="space-y-3 rounded-2xl border bg-white p-4">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                  아웃라인 승인
-                </h4>
+                <div>
+                  <h4 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                    아웃라인 승인
+                  </h4>
+                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                    섹션 {outline.sections.length} · 리드 포인트 {(outline.leadPoints || []).length}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => void runOutline(true)}
@@ -682,13 +716,40 @@ export default function AiToolbox({
                   다시 생성
                 </button>
               </div>
+              {(outline.headlineOptions || headlineOptions).length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-bold text-muted-foreground">헤드라인 후보 → 작업 제목</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(outline.headlineOptions?.length ? outline.headlineOptions : headlineOptions)
+                      .slice(0, 5)
+                      .map((title) => (
+                        <button
+                          key={title}
+                          type="button"
+                          onClick={() => {
+                            setOutline((prev) => (prev ? { ...prev, workingTitle: title } : prev));
+                            setOutlineApproved(false);
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[9px] font-bold text-left ${
+                            outline.workingTitle === title
+                              ? 'border-primary bg-primary/10 text-primary'
+                              : 'hover:border-primary/40'
+                          }`}
+                        >
+                          {title}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
               <label className="grid gap-1 text-[10px] font-bold text-muted-foreground">
                 작업 제목
                 <input
                   value={outline.workingTitle}
-                  onChange={(e) =>
-                    setOutline((prev) => (prev ? { ...prev, workingTitle: e.target.value } : prev))
-                  }
+                  onChange={(e) => {
+                    setOutline((prev) => (prev ? { ...prev, workingTitle: e.target.value } : prev));
+                    setOutlineApproved(false);
+                  }}
                   className="border rounded-xl px-3 py-2 text-xs font-bold text-foreground"
                 />
               </label>
@@ -696,24 +757,61 @@ export default function AiToolbox({
                 기사 각도
                 <input
                   value={outline.angle}
-                  onChange={(e) =>
-                    setOutline((prev) => (prev ? { ...prev, angle: e.target.value } : prev))
-                  }
+                  onChange={(e) => {
+                    setOutline((prev) => (prev ? { ...prev, angle: e.target.value } : prev));
+                    setOutlineApproved(false);
+                  }}
                   className="border rounded-xl px-3 py-2 text-xs text-foreground"
                 />
               </label>
-              <div className="space-y-2 max-h-56 overflow-y-auto">
+              <label className="grid gap-1 text-[10px] font-bold text-muted-foreground">
+                리드 포인트 (줄바꿈)
+                <textarea
+                  value={(outline.leadPoints || []).join('\n')}
+                  onChange={(e) => {
+                    const leadPoints = e.target.value
+                      .split('\n')
+                      .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+                      .filter(Boolean);
+                    setOutline((prev) => (prev ? { ...prev, leadPoints } : prev));
+                    setOutlineApproved(false);
+                  }}
+                  rows={3}
+                  className="border rounded-xl px-3 py-2 text-[10px] font-mono text-foreground"
+                />
+              </label>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
                 {outline.sections.map((sec, i) => (
                   <div key={i} className="rounded-xl border p-2.5 space-y-1.5">
-                    <input
-                      value={sec.heading}
-                      onChange={(e) => updateSectionHeading(i, e.target.value)}
-                      className="w-full text-xs font-bold border rounded-lg px-2 py-1.5"
-                      placeholder="소제목"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[9px] font-black text-muted-foreground shrink-0">
+                        H2-{i + 1}
+                      </span>
+                      <input
+                        value={sec.heading}
+                        onChange={(e) => {
+                          updateSectionHeading(i, e.target.value);
+                          setOutlineApproved(false);
+                        }}
+                        className="w-full text-xs font-bold border rounded-lg px-2 py-1.5"
+                        placeholder="소제목"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeOutlineSection(i)}
+                        disabled={outline.sections.length <= 1}
+                        className="shrink-0 px-2 py-1 rounded-lg border text-[9px] font-bold text-muted-foreground disabled:opacity-30"
+                        title="섹션 삭제"
+                      >
+                        삭제
+                      </button>
+                    </div>
                     <textarea
                       value={sec.points.join('\n')}
-                      onChange={(e) => updateSectionPoints(i, e.target.value)}
+                      onChange={(e) => {
+                        updateSectionPoints(i, e.target.value);
+                        setOutlineApproved(false);
+                      }}
                       rows={3}
                       className="w-full text-[10px] border rounded-lg px-2 py-1.5 font-mono"
                       placeholder="포인트 (줄바꿈)"
@@ -723,8 +821,29 @@ export default function AiToolbox({
               </div>
               <button
                 type="button"
+                onClick={addOutlineSection}
+                className="w-full py-2 rounded-xl border border-dashed text-[10px] font-bold text-muted-foreground hover:border-primary/40 hover:text-foreground"
+              >
+                + 섹션 추가
+              </button>
+              <label className="flex items-start gap-2 rounded-xl border bg-muted/30 px-3 py-2.5 text-[11px] font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={outlineApproved}
+                  onChange={(e) => setOutlineApproved(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  아웃라인을 검토했고, 이 구조로 본문 작성을 승인합니다.
+                  <span className="block font-medium text-muted-foreground mt-0.5">
+                    수정하면 체크가 해제됩니다.
+                  </span>
+                </span>
+              </label>
+              <button
+                type="button"
                 onClick={() => void runGenerateFromOutline()}
-                disabled={isGenerating}
+                disabled={isGenerating || !outlineApproved}
                 className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-primary text-primary-foreground rounded-2xl font-black text-xs disabled:opacity-50"
               >
                 {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
@@ -756,6 +875,7 @@ export default function AiToolbox({
                 onClick={() => {
                   setDraftStep('collect');
                   setOutline(null);
+                  setOutlineApproved(false);
                 }}
                 className="w-full text-[9px] font-bold text-muted-foreground hover:text-foreground py-1"
               >
